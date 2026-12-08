@@ -11,7 +11,7 @@ import {
   subscriptionMatches,
 } from "../mcp/events/event-client.js";
 import type { eventDelivery } from "../mcp/events/event-protocol.js";
-import { storedMcpWatchState } from "./routine-mcp-watch.js";
+import { PUSHED_RUN_GAP_MS, storedMcpWatchState } from "./routine-mcp-watch.js";
 import { parseRoutineWatch } from "./routine-watch.js";
 
 type McpEventDeliveryDeps = {
@@ -28,7 +28,8 @@ type McpEventDeliveryDeps = {
 type McpEventDeliveryResult = "accepted" | "duplicate" | "ignored" | "busy";
 
 /**
- * Keeps a pushed event for its routine's check and wakes the routine now. The check reads it like
+ * Keeps a pushed event for its routine's check and wakes the routine: at once, or when the gap after
+ * its last run ends (PUSHED_RUN_GAP_MS). The check reads it like
  * a polled event, so it passes the same condition, authorization and untrusted-payload note. The
  * event's payload is redacted of the server's credentials before it is stored, as a poll's is.
  */
@@ -36,7 +37,14 @@ export async function acceptMcpEventDelivery(
   deps: McpEventDeliveryDeps,
   subscription: Pick<
     McpEventSubscription,
-    "id" | "routineId" | "spaceId" | "userId" | "botId" | "serverId" | "eventName" | "eventArguments"
+    | "id"
+    | "routineId"
+    | "spaceId"
+    | "userId"
+    | "botId"
+    | "serverId"
+    | "eventName"
+    | "eventArguments"
   >,
   delivery: z.infer<typeof eventDelivery>,
   now = new Date(),
@@ -63,8 +71,7 @@ export async function acceptMcpEventDelivery(
       await deps.mcpEvents.credentialValues(scope, subscription.serverId),
     ),
   );
-  // A new nextRunAt also voids a check already under way, which reread nothing kept after it.
-  const wakeAt = new Date(now.getTime());
+  let wakeAt = now;
   const result = await deps.prisma
     .$transaction(async (tx) => {
       const waiting = await tx.mcpEventDelivery.count({
@@ -86,6 +93,16 @@ export async function acceptMcpEventDelivery(
         skipDuplicates: true,
       });
       if (kept.count === 0) return "duplicate" as const;
+      const timing = await tx.routine.findUnique({
+        where: { id: routine.id },
+        select: { lastRunAt: true, nextRunAt: true },
+      });
+      // At once, unless the routine ran within the gap: then when the gap ends, with the others.
+      const gapEnds = (timing?.lastRunAt?.getTime() ?? 0) + PUSHED_RUN_GAP_MS;
+      wakeAt = new Date(Math.max(now.getTime(), gapEnds));
+      // A new nextRunAt voids a check already under way, which reread nothing kept after it.
+      if (timing?.nextRunAt?.getTime() === wakeAt.getTime())
+        wakeAt = new Date(wakeAt.getTime() + 1);
       const woken = await tx.routine.updateMany({
         where: { id: routine.id, userId: subscription.userId, active: true },
         data: { nextRunAt: wakeAt },

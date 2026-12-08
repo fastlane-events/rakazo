@@ -111,9 +111,29 @@ describe("MCP event webhook deliveries", () => {
     expect((await post(hono, "not json")).status).toBe(400);
   });
 
-  it("tells the sender a removed subscription is gone", async () => {
-    const { hono } = app({ subscription: null });
-    expect((await post(hono, event)).status).toBe(410);
+  it("answers an unknown subscription as it answers a bad signature", async () => {
+    const { hono, deps } = app({ subscription: null });
+    expect((await post(hono, event)).status).toBe(401);
+    expect(deps.secrets.load).not.toHaveBeenCalled();
+  });
+
+  it("echoes an unsigned verification challenge for a known subscription only", async () => {
+    const challenge = JSON.stringify({ type: "verification", challenge: "challenge-2" });
+    const unsigned = (hono: Hono, body: string) =>
+      hono.request("/api/v1/mcp-events/sub-1", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+      });
+    const known = app();
+    const response = await unsigned(known.hono, challenge);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ challenge: "challenge-2" });
+    // An unsigned delivery is refused without loading the secret or touching the routine.
+    expect((await unsigned(known.hono, event)).status).toBe(401);
+    expect(known.deps.secrets.load).not.toHaveBeenCalled();
+    expect(known.routine.findFirst).not.toHaveBeenCalled();
+    expect((await unsigned(app({ subscription: null }).hono, challenge)).status).toBe(401);
   });
 
   it("refuses a body over the protocol's limit", async () => {

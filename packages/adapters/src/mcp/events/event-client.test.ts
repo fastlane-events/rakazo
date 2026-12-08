@@ -70,6 +70,7 @@ function fixture(
     bot: { findFirst: vi.fn(async () => ({ id: scope.botId })) },
     mcpServer: { findFirst },
     secret: { findFirst: vi.fn(async () => ({ id: "secret-1", ciphertext: "fake-cipher" })) },
+    mcpEventSubscription: { findUnique: vi.fn(async () => null) },
   } as unknown as PrismaClient;
   const secretStore = {
     load: vi.fn(async () => JSON.stringify(options.material ?? { secret: "fake-credential" })),
@@ -409,6 +410,28 @@ describe("MCP Events over Streamable HTTP", () => {
     expect(types.map(({ name, instant }) => [name, instant])).toEqual([
       ["webhook.only", true],
       [occurrence.name, undefined],
+    ]);
+  });
+
+  it("discovers once per check of an event it polls", async () => {
+    const { client, wire } = fixture(
+      [
+        discover(),
+        listEvent(),
+        success({ resultType: "complete", cursor: "c-1", hasMore: false, events: [] }),
+      ],
+      { deliveryOrigin: "https://hooks.example.test" },
+    );
+    const routine = { ...scope, id: "routine-1" };
+    const event = { serverId: server.id, name: occurrence.name, arguments: {} };
+    await expect(client.watch(routine, event, undefined)).resolves.toMatchObject({
+      mode: "poll",
+      poll: { cursor: "c-1" },
+    });
+    expect(wire.map(({ message }) => message.method)).toEqual([
+      "server/discover",
+      "events/list",
+      "events/poll",
     ]);
   });
 

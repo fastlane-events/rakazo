@@ -743,6 +743,23 @@ describe("the bot's own webhook in secret requests", () => {
     expect(registerRedactions).toHaveBeenCalledWith(expect.arrayContaining([key]));
   });
 
+  it("sends a body without placeholders exactly as written", async () => {
+    const { input, fetch } = await fixture();
+    const body = '{ "keep":  "spacing" }';
+    await requestWithBotSecret({
+      ...input,
+      ownWebhook: ownWebhook(),
+      request: {
+        ...input.request,
+        method: "POST",
+        contentType: "application/json",
+        headers: { "X-Hook-Token": "{{webhook_key}}" },
+        body,
+      },
+    });
+    expect(fetch.mock.calls[0]?.[1]?.body).toBe(body);
+  });
+
   it("loads no key and sends headers as given when no placeholder is used", async () => {
     const { input, fetch } = await fixture();
     const own = ownWebhook();

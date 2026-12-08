@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { McpEventClient, webhookSigningKey } from "../../mcp/events/event-client.js";
 import { McpOAuthBroker } from "../../mcp/mcp-oauth.js";
 import { acceptMcpEventDelivery } from "../../routines/routine-mcp-delivery.js";
+import { PUSHED_RUN_GAP_MS } from "../../routines/routine-mcp-watch.js";
 import { EncryptedSecretStore } from "../../secrets/secrets.js";
 import { createRunExecutor } from "../executor/executor.js";
 
@@ -182,6 +183,14 @@ describePostgres("MCP event webhook delivery (PostgreSQL)", () => {
     expect(calls).toHaveLength(1);
     // A redelivery after the run is remembered as seen.
     await expect(acceptMcpEventDelivery(deps, subscription, delivery)).resolves.toBe("duplicate");
+    // An event right after a run waits out the gap, so a burst becomes one run.
+    const ran = await system.routine.findUniqueOrThrow({ where: { id: routine.id } });
+    const next = { ...delivery, eventId: "evt-2" };
+    await expect(acceptMcpEventDelivery(deps, subscription, next)).resolves.toBe("accepted");
+    const gapped = await system.routine.findUniqueOrThrow({ where: { id: routine.id } });
+    expect(gapped.nextRunAt!.getTime()).toBeGreaterThanOrEqual(
+      ran.lastRunAt!.getTime() + PUSHED_RUN_GAP_MS,
+    );
 
     // At its end, the subscription is renewed with the same address and secret.
     await system.mcpEventSubscription.update({
@@ -202,9 +211,110 @@ describePostgres("MCP event webhook delivery (PostgreSQL)", () => {
         name,
         arguments: args,
         delivery: { url: `${ORIGIN}/api/v1/mcp-events/${subscription.id}` },
+        id: "remote-subscription",
       },
     });
     expect(await system.mcpEventSubscription.count({ where: { id: subscription.id } })).toBe(0);
     expect(await system.secret.count({ where: { id: subscription.secretId } })).toBe(0);
+  });
+
+  it("polls when subscribing fails, tries pushing again after the back-off, and keeps one subscription", async () => {
+    const { spaceId, userId } = identity;
+    const server = await system.mcpServer.create({
+      data: {
+        spaceId,
+        userId,
+        name: "Flaky events",
+        slug: `flaky-events-${randomUUID()}`,
+        endpoint: "https://flaky.example.test/mcp",
+        transport: "streamable_http",
+        allBots: true,
+      },
+    });
+    const watch = { kind: "mcp", mcpEvent: { serverId: server.id, name, arguments: {} } };
+    const routine = await system.routine.create({
+      data: { ...identity, name: "Flaky", prompt: "Handle it", crons: [], active: true, watch },
+    });
+    let refuse = true;
+    const methods: string[] = [];
+    const secretStore = new EncryptedSecretStore("test-only-encryption-key");
+    const mcpEvents = new McpEventClient(
+      system,
+      secretStore,
+      new McpOAuthBroker(system, secretStore),
+      {
+        resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+        fetch: async (_url, init) => {
+          const { method, params } = JSON.parse(Buffer.from(init?.body as ArrayBuffer).toString());
+          methods.push(method);
+          const response = (result: unknown) => Response.json({ jsonrpc: "2.0", id: 1, result });
+          if (method === "server/discover") {
+            return response({
+              capabilities: { extensions: { "io.modelcontextprotocol/events": {} } },
+            });
+          }
+          if (method === "events/list") {
+            return response({
+              resultType: "complete",
+              events: [{ name, inputSchema: { type: "object" }, delivery: ["poll", "webhook"] }],
+            });
+          }
+          if (method === "events/subscribe") {
+            if (refuse) {
+              return Response.json({
+                jsonrpc: "2.0",
+                id: 1,
+                error: { code: -32602, message: "Verification failed" },
+              });
+            }
+            return response({ id: "remote-2", refreshBefore: Date.now() + 72 * 60 * 60_000 });
+          }
+          return response({
+            resultType: "complete",
+            cursor: `cursor-${methods.length}`,
+            hasMore: false,
+            events:
+              params.cursor === null
+                ? []
+                : [{ eventId: "polled", name, timestamp: "2026-12-08T09:00:00Z", data: {} }],
+          });
+        },
+      },
+      false,
+      ORIGIN,
+    );
+    const scope = { ...identity, id: routine.id };
+    const event = { serverId: server.id, name, arguments: {} };
+    const now = new Date();
+    await expect(mcpEvents.watch(scope, event, undefined, now)).resolves.toMatchObject({
+      mode: "poll",
+    });
+    expect(methods.filter((method) => method === "server/discover")).toHaveLength(1);
+    const backedOff = await system.mcpEventSubscription.findUniqueOrThrow({
+      where: { routineId: routine.id },
+    });
+    expect(backedOff.retryAt!.getTime()).toBe(now.getTime() + 60 * 60_000);
+    // During the back-off the event is polled without trying to subscribe.
+    methods.length = 0;
+    refuse = false;
+    await mcpEvents.watch(scope, event, undefined, new Date(now.getTime() + 30 * 60_000));
+    expect(methods).not.toContain("events/subscribe");
+    // After it, push is tried again and takes over, with the same subscription.
+    const later = new Date(now.getTime() + 61 * 60_000);
+    await expect(mcpEvents.watch(scope, event, undefined, later)).resolves.toMatchObject({
+      mode: "webhook",
+    });
+    expect(
+      await system.mcpEventSubscription.findUniqueOrThrow({ where: { routineId: routine.id } }),
+    ).toMatchObject({ id: backedOff.id, retryAt: null, remoteId: "remote-2" });
+
+    // Two first checks at once make one subscription; the other check retries.
+    await system.mcpEventSubscription.deleteMany({ where: { routineId: routine.id } });
+    const both = await Promise.allSettled([
+      mcpEvents.watch(scope, event, undefined),
+      mcpEvents.watch(scope, event, undefined),
+    ]);
+    expect(both.some(({ status }) => status === "fulfilled")).toBe(true);
+    expect(await system.mcpEventSubscription.count({ where: { routineId: routine.id } })).toBe(1);
   });
 });

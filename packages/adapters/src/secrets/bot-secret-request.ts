@@ -249,6 +249,7 @@ function ownWebhookUse(request: ReturnType<typeof SecretHttpRequest.parse>) {
   }
   const texts = [request.body ?? "", ...headerValues];
   return {
+    inBody,
     used: inBody || headerValues.some(has),
     key: texts.some((text) => text.includes(BOT_WEBHOOK_KEY_PLACEHOLDER)),
     url: texts.some((text) => text.includes(BOT_WEBHOOK_URL_PLACEHOLDER)),
@@ -336,7 +337,8 @@ export async function requestWithBotSecret(input: {
           BOT_WEBHOOK_URL_PLACEHOLDER,
           input.ownWebhook?.url ?? BOT_WEBHOOK_URL_PLACEHOLDER,
         );
-    if (requestBody !== undefined) {
+    // A body without placeholders is sent byte for byte as written.
+    if (requestBody !== undefined && webhook.inBody) {
       const filled = fillJsonValues(requestBody, fill);
       if (filled === null || filled.includes(BOT_WEBHOOK_KEY_PLACEHOLDER)) {
         controller.abort();

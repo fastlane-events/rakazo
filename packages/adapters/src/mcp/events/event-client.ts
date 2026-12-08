@@ -18,8 +18,13 @@ import {
 } from "@rakazo/contracts";
 import { cancelResponseBody, deadlineSignal, isConnectionFailure, withAbort } from "@rakazo/core";
 import type { McpEventSubscription, McpServer, Prisma, PrismaClient } from "@rakazo/db";
-import { personalOrOrganizationItemIn, readJsonColumn, serverSecretIn } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import {
+  isUniqueViolation,
+  personalOrOrganizationItemIn,
+  readJsonColumn,
+  serverSecretIn,
+} from "@rakazo/db";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { z } from "zod";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { isEgressRefused } from "../../network/network-address.js";
@@ -56,6 +61,10 @@ type EventType = z.infer<typeof eventList>["events"][number];
 type EventState = { revision: number; cursor: string | null };
 type Delivery = "poll" | "webhook";
 type RoutineScope = Scope & { id: string };
+/** A routine check's result: pushed events wait in the buffer until `renewAt`, or a poll's batch. */
+export type McpWatchCheck =
+  | { mode: "webhook"; revision: number; renewAt: Date }
+  | { mode: "poll"; poll: Awaited<ReturnType<McpEventClient["poll"]>> };
 const TIMEOUT_MS = 20_000;
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -65,10 +74,13 @@ const SUBSCRIPTION_TTL_MS = 3 * DAY_MS;
 const MAX_SUBSCRIPTION_TTL_MS = 30 * DAY_MS;
 /** A subscription is renewed this long before it ends, or a quarter of its life for a short one. */
 const RENEW_MARGIN_MS = 6 * HOUR_MS;
+/** After a failed subscribe the event is polled, and pushing is tried again this much later. */
+const SUBSCRIBE_RETRY_MS = HOUR_MS;
 /** Events waiting for the routine's check; past this, a sender is asked to retry later. */
 export const MAX_PENDING_DELIVERIES = 50;
 export const MCP_EVENT_WEBHOOK_SECRET_KIND = "mcp_event_webhook";
 const NOT_SUBSCRIBED = "This MCP event subscription is no longer available.";
+const SUBSCRIBING = "Another check is subscribing to this MCP event.";
 
 /** How a seen event is remembered: its id hashed, as the watch state and deliveries store it. */
 export function mcpEventHash(eventId: string) {
@@ -293,24 +305,35 @@ export class McpEventClient {
 
   async poll(scope: Scope, event: McpRoutineEvent, previous?: EventState) {
     const server = await this.requireServer(scope, event.serverId);
-    const cursor = previous?.revision === server.revision ? previous.cursor : null;
     return this.withProtocol(server, scope, async (client, secrets) => {
       const { headers } = await this.watchedType(client, event, ["poll"]);
-      const result = await this.sendPoll(client, event, cursor, headers);
-      const credentialValues = secrets();
-      return {
-        revision: server.revision,
-        cursor: result.cursor ?? null,
-        truncated: cursor !== null && result.truncated === true,
-        nextPollMs: result.hasMore ? 0 : Math.min(result.nextPollMs ?? 0, DAY_MS),
-        events: result.events.map(({ eventId, timestamp, data }) => ({
-          eventId,
-          timestamp,
-          // Keep opaque ids and cursors intact internally. Only redacted data enters the task.
-          data: JSON.stringify(redactConnectorPayload(data, credentialValues)),
-        })),
-      };
+      return this.pollWith(client, secrets, event, server.revision, previous, headers);
     });
+  }
+
+  private async pollWith(
+    client: EventProtocol,
+    secrets: () => string[],
+    event: McpRoutineEvent,
+    revision: number,
+    previous: EventState | undefined,
+    headers: Record<string, string>,
+  ) {
+    const cursor = previous?.revision === revision ? previous.cursor : null;
+    const result = await this.sendPoll(client, event, cursor, headers);
+    const credentialValues = secrets();
+    return {
+      revision,
+      cursor: result.cursor ?? null,
+      truncated: cursor !== null && result.truncated === true,
+      nextPollMs: result.hasMore ? 0 : Math.min(result.nextPollMs ?? 0, DAY_MS),
+      events: result.events.map(({ eventId, timestamp, data }) => ({
+        eventId,
+        timestamp,
+        // Keep opaque ids and cursors intact internally. Only redacted data enters the task.
+        data: JSON.stringify(redactConnectorPayload(data, credentialValues)),
+      })),
+    };
   }
 
   private async sendPoll(
@@ -339,75 +362,131 @@ export class McpEventClient {
   }
 
   /**
-   * Keeps the routine's webhook subscription current: made on the first check, renewed before
-   * the server's `refreshBefore`, and replaced when the watch, its owner or the server's settings
-   * change. Returns null when the event is to be polled instead: the server does not push it, or
-   * this deployment has no public address. A check between renewals reads no network.
+   * One check of a routine's MCP event, in one protocol session. An event the server pushes is
+   * subscribed to on the first check, renewed before the server's `refreshBefore`, and replaced
+   * when the watch, its owner or the server's settings change; a check between renewals reads no
+   * network. Otherwise, or while a failed subscribe backs off, the event is polled, as it is where
+   * this deployment has no public address.
    */
-  async webhook(routine: RoutineScope, event: McpRoutineEvent, now = new Date()) {
-    const existing = await this.prisma.mcpEventSubscription.findFirst({
+  async watch(
+    routine: RoutineScope,
+    event: McpRoutineEvent,
+    previous: EventState | undefined,
+    now = new Date(),
+  ): Promise<McpWatchCheck> {
+    const existing = await this.prisma.mcpEventSubscription.findUnique({
       where: { routineId: routine.id },
-      orderBy: { createdAt: "desc" },
     });
-    const current = existing && subscriptionMatches(existing, routine, event) ? existing : null;
-    if (existing && !current) await this.release(existing);
+    const matching = existing && subscriptionMatches(existing, routine, event) ? existing : null;
+    if (existing && !matching) await this.release(existing);
     const server = await this.requireServer(routine, event.serverId);
     if (
-      current?.refreshBefore &&
-      current.serverRevision === server.revision &&
-      subscriptionRenewAt(current.refreshBefore, current.updatedAt) > now
+      matching?.refreshBefore &&
+      !matching.retryAt &&
+      matching.serverRevision === server.revision &&
+      subscriptionRenewAt(matching.refreshBefore, matching.updatedAt) > now
     ) {
-      return {
-        revision: server.revision,
-        renewAt: subscriptionRenewAt(current.refreshBefore, current.updatedAt),
-      };
+      const renewAt = subscriptionRenewAt(matching.refreshBefore, matching.updatedAt);
+      return { mode: "webhook", revision: server.revision, renewAt };
     }
     const origin = this.deliveryOrigin;
-    if (!origin) {
-      if (current) await this.release(current);
-      return null;
+    let current = matching;
+    if (current && !origin) {
+      await this.release(current);
+      current = null;
     }
-    const outcome = await this.withProtocol(server, routine, async (client) => {
-      const { type, headers } = await this.watchedType(client, event, this.deliveries());
-      if (!type.delivery.includes("webhook")) return null;
-      const subscription =
-        current ?? (await this.createSubscription(routine, event, server.revision));
-      const secret = await this.subscriptionSecret(subscription);
-      const parsed = eventSubscription.safeParse(
-        await client.send(
-          "events/subscribe",
-          {
-            name: event.name,
-            arguments: event.arguments,
-            delivery: {
-              mode: "webhook",
-              url: new URL(mcpEventDeliveryPath(subscription.id), origin).href,
-              secret,
-            },
-            cursor: null,
-            ttlMs: SUBSCRIPTION_TTL_MS,
-          },
+    const backingOff = Boolean(current?.retryAt && current.retryAt > now);
+    const { check, pushed } = await this.withProtocol(
+      server,
+      routine,
+      async (client, secrets): Promise<{ check: McpWatchCheck; pushed: boolean }> => {
+        const { type, headers } = await this.watchedType(client, event, this.deliveries());
+        const pushed = Boolean(origin && type.delivery.includes("webhook"));
+        const pollable = type.delivery.includes("poll");
+        if (origin && pushed && !backingOff) {
+          try {
+            const renewAt = await this.subscribe(client, routine, event, current, headers, {
+              origin,
+              revision: server.revision,
+              now,
+            });
+            return { check: { mode: "webhook", revision: server.revision, renewAt }, pushed };
+          } catch (error) {
+            if (
+              !pollable ||
+              (error instanceof McpEventRequestError && error.message === SUBSCRIBING)
+            )
+              throw error;
+            // Polling still works; push is tried again once the back-off ends.
+            await this.prisma.mcpEventSubscription.updateMany({
+              where: { routineId: routine.id },
+              data: { retryAt: new Date(now.getTime() + SUBSCRIBE_RETRY_MS) },
+            });
+            getLogger().warn("mcp.events.subscribe_failed", {
+              routineId: routine.id,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+        const poll = await this.pollWith(
+          client,
+          secrets,
+          event,
+          server.revision,
+          previous,
           headers,
-        ),
-      );
-      if (!parsed.success)
-        throw new McpEventRequestError("The MCP server returned an invalid subscription.");
-      const refreshBefore = refreshDate(parsed.data.refreshBefore, now);
-      const saved = await this.prisma.mcpEventSubscription.updateMany({
-        where: { id: subscription.id, routineId: routine.id },
-        data: {
-          remoteId: parsed.data.id ?? subscription.remoteId,
-          refreshBefore,
-          serverRevision: server.revision,
-          updatedAt: now,
-        },
-      });
-      if (saved.count !== 1) throw new McpEventRequestError(NOT_SUBSCRIBED, true);
-      return { revision: server.revision, renewAt: subscriptionRenewAt(refreshBefore, now) };
-    });
+        );
+        return { check: { mode: "poll", poll }, pushed };
+      },
+    );
     // The server stopped pushing this event: drop the subscription and poll instead.
-    if (!outcome && current) await this.release(current);
-    return outcome;
+    if (!pushed && current) await this.release(current);
+    return check;
+  }
+
+  /** Subscribes or renews, and returns when to renew next. */
+  private async subscribe(
+    client: EventProtocol,
+    routine: RoutineScope,
+    event: McpRoutineEvent,
+    current: McpEventSubscription | null,
+    headers: Record<string, string>,
+    at: { origin: string; revision: number; now: Date },
+  ) {
+    const subscription = current ?? (await this.createSubscription(routine, event, at.revision));
+    const secret = await this.subscriptionSecret(subscription);
+    const parsed = eventSubscription.safeParse(
+      await client.send(
+        "events/subscribe",
+        {
+          name: event.name,
+          arguments: event.arguments,
+          delivery: {
+            mode: "webhook",
+            url: new URL(mcpEventDeliveryPath(subscription.id), at.origin).href,
+            secret,
+          },
+          cursor: null,
+          ttlMs: SUBSCRIPTION_TTL_MS,
+        },
+        headers,
+      ),
+    );
+    if (!parsed.success)
+      throw new McpEventRequestError("The MCP server returned an invalid subscription.");
+    const refreshBefore = refreshDate(parsed.data.refreshBefore, at.now);
+    const saved = await this.prisma.mcpEventSubscription.updateMany({
+      where: { id: subscription.id, routineId: routine.id },
+      data: {
+        remoteId: parsed.data.id ?? subscription.remoteId,
+        refreshBefore,
+        retryAt: null,
+        serverRevision: at.revision,
+        updatedAt: at.now,
+      },
+    });
+    if (saved.count !== 1) throw new McpEventRequestError(NOT_SUBSCRIBED, true);
+    return subscriptionRenewAt(refreshBefore, at.now);
   }
 
   /** Events delivered to the routine's subscription, oldest first. */
@@ -501,6 +580,7 @@ export class McpEventClient {
           name: event.name,
           arguments: event.arguments,
           delivery: { url: new URL(mcpEventDeliveryPath(subscription.id), origin).href },
+          ...(subscription.remoteId ? { id: subscription.remoteId } : {}),
         },
         headers,
       );
@@ -522,7 +602,7 @@ export class McpEventClient {
       botId: routine.botId,
       signal: deadlineSignal(TIMEOUT_MS),
     });
-    return persistPreparedSecret(this.prisma, this.secrets, stored, () =>
+    const created = persistPreparedSecret(this.prisma, this.secrets, stored, () =>
       this.prisma.$transaction(async (tx) => {
         await tx.secret.create({
           data: {
@@ -548,6 +628,11 @@ export class McpEventClient {
         });
       }),
     );
+    return created.catch((error: unknown) => {
+      // Another check of the same routine subscribed first; the next check uses its subscription.
+      if (isUniqueViolation(error)) throw new McpEventRequestError(SUBSCRIBING, true);
+      throw error;
+    });
   }
 
   /** The subscription's signing secret, which only the server it was made with ever receives. */

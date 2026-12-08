@@ -11,6 +11,7 @@ CREATE TABLE "mcp_event_subscriptions" (
     "secretId" TEXT NOT NULL,
     "remoteId" TEXT,
     "refreshBefore" TIMESTAMP(3),
+    "retryAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
     CONSTRAINT "mcp_event_subscriptions_pkey" PRIMARY KEY ("id"),
@@ -23,7 +24,7 @@ CREATE TABLE "mcp_event_subscriptions" (
 );
 
 CREATE UNIQUE INDEX "mcp_event_subscriptions_secretId_key" ON "mcp_event_subscriptions"("secretId");
-CREATE INDEX "mcp_event_subscriptions_routineId_idx" ON "mcp_event_subscriptions"("routineId");
+CREATE UNIQUE INDEX "mcp_event_subscriptions_routineId_key" ON "mcp_event_subscriptions"("routineId");
 CREATE INDEX "mcp_event_subscriptions_spaceId_idx" ON "mcp_event_subscriptions"("spaceId");
 
 ALTER TABLE "mcp_event_subscriptions" ENABLE ROW LEVEL SECURITY;

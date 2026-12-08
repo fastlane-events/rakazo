@@ -54,7 +54,7 @@ export interface ExecutorDeps {
     McpEventClient,
     "poll" | "stillAuthorized" | "servers" | "types" | "schema" | "validate"
   > &
-    Partial<Pick<McpEventClient, "webhook" | "pendingDeliveries" | "releaseStale">>;
+    Partial<Pick<McpEventClient, "watch" | "pendingDeliveries" | "releaseStale">>;
   connectors?: {
     managed(id: string): ManagedConnectorProvider | undefined;
     managedProviders?(): ManagedConnectorProvider[];
