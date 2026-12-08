@@ -290,6 +290,7 @@ async function main() {
       userCloudAgents: connectors.userCloudAgents,
       paymentWallet,
       mediaGeneration,
+      mcpEvents: connectors.mcpEvents,
     },
     {
       leadership: createPostgresReconciliationLeadership(pool),

@@ -53,7 +53,8 @@ export interface ExecutorDeps {
   mcpEvents?: Pick<
     McpEventClient,
     "poll" | "stillAuthorized" | "servers" | "types" | "schema" | "validate"
-  >;
+  > &
+    Partial<Pick<McpEventClient, "webhook" | "pendingDeliveries" | "releaseStale">>;
   connectors?: {
     managed(id: string): ManagedConnectorProvider | undefined;
     managedProviders?(): ManagedConnectorProvider[];
@@ -78,6 +79,8 @@ export interface ExecutorDeps {
   phoneCalls?: PhoneCallService;
   /** The domain bot email addresses are on; absent when this server receives no email. */
   inboundEmailDomain?: string;
+  /** The inbound listener's public origin; absent when outside services cannot reach this server. */
+  inboundOrigin?: string;
   /** Sends a bot's email from its own address; absent when this server sends no email. */
   email?: TransactionalEmailProvider;
   phoneCallCooldownMinutes?: number;

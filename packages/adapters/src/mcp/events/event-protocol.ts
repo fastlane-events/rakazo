@@ -38,22 +38,39 @@ export const eventList = z.object({
   events: z.array(eventType).max(200),
   nextCursor: cursor.optional(),
 });
+const occurrence = z.object({
+  eventId: z.string().min(1).max(2048),
+  name: eventName,
+  timestamp: z.iso.datetime({ offset: true }),
+  data: z.unknown().refine((value) => value !== undefined),
+});
 export const eventPoll = z.object({
   resultType: COMPLETE,
-  events: z
-    .array(
-      z.object({
-        eventId: z.string().min(1).max(2048),
-        name: eventName,
-        timestamp: z.iso.datetime({ offset: true }),
-        data: z.unknown().refine((value) => value !== undefined),
-      }),
-    )
-    .max(MAX_EVENTS_PER_POLL),
+  events: z.array(occurrence).max(MAX_EVENTS_PER_POLL),
   cursor: cursor.nullish(),
   truncated: z.boolean().optional(),
   hasMore: z.boolean(),
   nextPollMs: z.number().int().nonnegative().optional(),
+});
+
+/**
+ * What `events/subscribe` answers. Servers differ on the expiry's form, so an ISO time and epoch
+ * milliseconds are both read, and a missing one means the requested TTL.
+ */
+export const eventSubscription = z.object({
+  id: z.string().min(1).max(2048).optional(),
+  refreshBefore: z
+    .union([z.iso.datetime({ offset: true }), z.number().int().positive()])
+    .optional(),
+});
+
+/** One event a webhook subscription posts; the cursor is the server's and is not kept. */
+export const eventDelivery = occurrence.extend({ cursor: cursor.nullish() });
+
+/** The signed handshake a server posts before its first delivery, answered with the challenge. */
+export const eventVerification = z.object({
+  type: z.literal("verification"),
+  challenge: z.string().min(1).max(1024),
 });
 
 const reply = z.object({
@@ -104,7 +121,12 @@ async function responseMessage(response: Response, signal: AbortSignal) {
   }
 }
 
-type RequestMethod = "server/discover" | "events/list" | "events/poll";
+type RequestMethod =
+  | "server/discover"
+  | "events/list"
+  | "events/poll"
+  | "events/subscribe"
+  | "events/unsubscribe";
 
 export class EventProtocol {
   constructor(

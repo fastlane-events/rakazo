@@ -61,6 +61,8 @@ function fixture(
     material?: OAuthMaterial;
     provider?: StoredMcpOAuthProvider;
     defaultClientSecrets?: string[];
+    /** The public origin webhook deliveries come back to. */
+    deliveryOrigin?: string;
   } = {},
 ) {
   const findFirst = vi.fn(async () => (options.authorized === false ? null : server));
@@ -85,10 +87,14 @@ function fixture(
     if (response instanceof Error) throw response;
     return response;
   });
-  const client = new McpEventClient(prisma, secretStore, oauth, {
-    fetch,
-    resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
-  });
+  const client = new McpEventClient(
+    prisma,
+    secretStore,
+    oauth,
+    { fetch, resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }] },
+    false,
+    options.deliveryOrigin,
+  );
   return { client, wire, findFirst, fetch };
 }
 
@@ -383,6 +389,42 @@ describe("MCP Events over Streamable HTTP", () => {
       },
     ]);
     expect(wire[2]?.message.params).toMatchObject({ cursor: "page-2" });
+  });
+
+  it("offers webhook types as instant where deliveries can reach this server", async () => {
+    const { client } = fixture(
+      [
+        discover(),
+        success({
+          resultType: "complete",
+          events: [
+            { name: "webhook.only", delivery: ["webhook"], inputSchema },
+            { name: occurrence.name, delivery: ["poll"], inputSchema },
+          ],
+        }),
+      ],
+      { deliveryOrigin: "https://hooks.example.test" },
+    );
+    const types = await client.types(scope, server.id);
+    expect(types.map(({ name, instant }) => [name, instant])).toEqual([
+      ["webhook.only", true],
+      [occurrence.name, undefined],
+    ]);
+  });
+
+  it("validates a webhook-only event without polling it", async () => {
+    const { client, wire } = fixture(
+      [
+        discover(),
+        success({
+          resultType: "complete",
+          events: [{ name: occurrence.name, delivery: ["webhook"], inputSchema }],
+        }),
+      ],
+      { deliveryOrigin: "https://hooks.example.test" },
+    );
+    await client.validate(scope, { serverId: server.id, name: occurrence.name, arguments: {} });
+    expect(wire.map(({ message }) => message.method)).not.toContain("events/poll");
   });
 
   it("does not contact a server unavailable to the routine's bot and principal", async () => {

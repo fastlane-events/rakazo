@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type {
   McpRoutineEvent,
   RoutineEventFilter,
@@ -9,11 +8,17 @@ import type { RoutineEvent } from "@rakazo/core";
 import { eventPassesFilter, jsonEventField } from "@rakazo/core";
 import { readJsonColumn } from "@rakazo/db";
 import type { McpEventClient } from "../mcp/events/event-client.js";
-import { isMcpEventRetryable, McpEventRequestError } from "../mcp/events/event-client.js";
+import {
+  isMcpEventRetryable,
+  McpEventRequestError,
+  mcpEventHash,
+} from "../mcp/events/event-client.js";
+import { MAX_EVENTS_PER_POLL } from "../mcp/events/event-protocol.js";
 import type { RoutineWatchTarget } from "./routine-watch.js";
 import { RoutineWatchError, RoutineWatchRetry } from "./routine-watch-errors.js";
 
-export type RoutineMcpEvents = Pick<McpEventClient, "poll" | "stillAuthorized">;
+export type RoutineMcpEvents = Pick<McpEventClient, "poll" | "stillAuthorized"> &
+  Partial<Pick<McpEventClient, "webhook" | "pendingDeliveries">>;
 
 export async function checkRoutineMcpWatch(
   client: RoutineMcpEvents | undefined,
@@ -25,6 +30,16 @@ export async function checkRoutineMcpWatch(
   if (!client || !event) throw new RoutineWatchError("MCP events are unavailable.");
   const previous = storedMcpWatchState(routine);
   try {
+    const webhook = await client.webhook?.(routine, event, now);
+    if (webhook && client.pendingDeliveries) {
+      return webhookOutcome(
+        await client.pendingDeliveries(routine.id, MAX_EVENTS_PER_POLL + 1),
+        webhook,
+        previous,
+        now,
+        filter,
+      );
+    }
     return mcpWatchOutcome(await client.poll(routine, event, previous?.mcp), previous, now, filter);
   } catch (error) {
     if (isMcpEventRetryable(error)) {
@@ -59,7 +74,49 @@ function mcpRoutineEvent(data: string): RoutineEvent {
   }
 }
 
-type Poll = Awaited<ReturnType<McpEventClient["poll"]>>;
+type Poll = Omit<Awaited<ReturnType<McpEventClient["poll"]>>, "events"> & {
+  events: Array<Awaited<ReturnType<McpEventClient["poll"]>>["events"][number] & { hash?: string }>;
+};
+type Pending = Awaited<ReturnType<McpEventClient["pendingDeliveries"]>>;
+
+/**
+ * A pushed watch's check: the events its subscription received, read like a poll's batch. The
+ * next check is the renewal, or at once while more events wait. The deliveries read are deleted
+ * with the run, or with the state when none starts one, so each is read once.
+ */
+export function webhookOutcome(
+  pending: Pending,
+  webhook: { revision: number; renewAt: Date },
+  previous: StoredRoutineWatchState | null,
+  now: Date,
+  filter?: RoutineEventFilter,
+) {
+  const read = pending.slice(0, MAX_EVENTS_PER_POLL);
+  const outcome = mcpWatchOutcome(
+    {
+      revision: webhook.revision,
+      cursor: null,
+      truncated: false,
+      nextPollMs:
+        pending.length > read.length ? 0 : Math.max(0, webhook.renewAt.getTime() - now.getTime()),
+      events: read.map(({ eventHash, timestamp, data }) => ({
+        eventId: "",
+        hash: eventHash,
+        timestamp,
+        data,
+      })),
+    },
+    previous,
+    now,
+    filter,
+  );
+  return {
+    ...outcome,
+    state: { ...outcome.state, delivery: "webhook" as const },
+    instant: true,
+    consume: read.map(({ id }) => id),
+  };
+}
 export type RoutineMcpEventBatch = {
   events: Poll["events"];
   gap: boolean;
@@ -81,7 +138,7 @@ export function mcpWatchOutcome(
   const events: Poll["events"] = [];
   let skipped = 0;
   for (const event of poll.events) {
-    const id = createHash("sha256").update(event.eventId).digest("base64url");
+    const id = event.hash ?? mcpEventHash(event.eventId);
     if (seen.has(id)) continue;
     seen.add(id);
     if (!filter || eventPassesFilter(filter, mcpRoutineEvent(event.data))) events.push(event);
