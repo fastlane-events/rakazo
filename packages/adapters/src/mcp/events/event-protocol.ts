@@ -18,8 +18,14 @@ const eventName = z.string().min(1).max(256);
 export const MAX_EVENTS_PER_POLL = 10;
 
 const discovery = z.object({
-  capabilities: z.object({ extensions: z.record(z.string(), z.unknown()).optional() }),
+  capabilities: z.object({
+    extensions: z.record(z.string(), z.unknown()).optional(),
+    // Some servers (AgentMail) advertise the events capability directly, not as an extension.
+    events: z.unknown().optional(),
+  }),
 });
+const isObject = (value: unknown) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
 const eventType = z.object({
   name: eventName,
   title: z.string().max(256).optional(),
@@ -136,8 +142,8 @@ export class EventProtocol {
 
   async discover() {
     const result = discovery.safeParse(await this.send("server/discover", {}));
-    const extension = result.data?.capabilities.extensions?.[EXTENSION];
-    return extension !== null && typeof extension === "object" && !Array.isArray(extension);
+    const capabilities = result.data?.capabilities;
+    return isObject(capabilities?.extensions?.[EXTENSION]) || isObject(capabilities?.events);
   }
 
   async send(method: RequestMethod, params: Record<string, unknown>, routingHeaders = {}) {
