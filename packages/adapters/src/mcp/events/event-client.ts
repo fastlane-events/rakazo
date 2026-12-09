@@ -52,11 +52,24 @@ import {
   MAX_EVENTS_PER_POLL,
   McpEventRequestError,
 } from "./event-protocol.js";
+import type { McpInstallSource } from "./event-sources.js";
+import {
+  availableInstalls,
+  installConnection,
+  installIdOf,
+  installRevision,
+  installSourceId,
+  installStillAuthorized,
+} from "./event-sources.js";
 
 export { eventDelivery, eventVerification, McpEventRequestError } from "./event-protocol.js";
 
 type Scope = { spaceId: string; userId: string; botId: string };
-type ServerDb = Pick<Prisma.TransactionClient, "bot" | "mcpServer">;
+type ServerDb = Pick<Prisma.TransactionClient, "bot" | "mcpServer" | "capabilityInstall">;
+/** Where events come from: an MCP server row, or a remote MCP app with its own connection. */
+type EventSource =
+  | (McpServer & { endpoint: string; install?: undefined })
+  | { id: string; revision: number; endpoint: string; install: McpInstallSource };
 type EventType = z.infer<typeof eventList>["events"][number];
 type EventState = { revision: number; cursor: string | null };
 type Delivery = "poll" | "webhook";
@@ -202,13 +215,31 @@ function argumentFields(properties: EventType["inputSchema"]["properties"]) {
       if (choices !== undefined && type !== "string") return [];
       const field = McpEventArgumentFieldSchema.safeParse({
         name,
-        type,
+        type: type ?? alternativesType(schema as Record<string, unknown>),
         title,
         description,
         choices,
       });
       return field.success ? [field.data] : [];
     });
+}
+
+/**
+ * The one type every `anyOf`/`oneOf` alternative shares, such as an id that is an email address
+ * or a UUID: a plain text field fits it, and the server still checks the value against each.
+ */
+function alternativesType(schema: Record<string, unknown>) {
+  const alternatives = schema.anyOf ?? schema.oneOf;
+  if (!Array.isArray(alternatives) || !alternatives.length) return undefined;
+  const types = new Set(
+    alternatives.map((alternative) =>
+      alternative && typeof alternative === "object" && !("enum" in alternative)
+        ? (alternative as Record<string, unknown>).type
+        : undefined,
+    ),
+  );
+  const [only] = types;
+  return types.size === 1 && typeof only === "string" ? only : undefined;
 }
 
 export async function validateMcpRoutineEvent(
@@ -246,13 +277,23 @@ export class McpEventClient {
     );
   }
 
+  /** The MCP servers and remote MCP apps the bot can watch, by the id a watch names them with. */
   async servers(scope: Scope) {
     if (!(await botInScope(this.prisma, scope))) return [];
-    return this.prisma.mcpServer.findMany({
-      where: availableServers(scope),
-      select: { id: true, name: true },
-      orderBy: [{ name: "asc" }, { id: "asc" }],
-    });
+    const [servers, installs] = await Promise.all([
+      this.prisma.mcpServer.findMany({
+        where: availableServers(scope),
+        select: { id: true, name: true },
+      }),
+      this.prisma.capabilityInstall.findMany({
+        where: availableInstalls(scope),
+        select: { id: true, name: true },
+      }),
+    ]);
+    return [
+      ...servers,
+      ...installs.map(({ id, name }) => ({ id: installSourceId(id), name })),
+    ].sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
 
   async types(scope: Scope, serverId: string) {
@@ -504,6 +545,16 @@ export class McpEventClient {
    * polled one. A server no longer available to the bot has none to give.
    */
   async credentialValues(scope: Scope, serverId: string): Promise<string[]> {
+    const installId = installIdOf(serverId);
+    if (installId) {
+      const install = await this.prisma.capabilityInstall.findFirst({
+        where: { ...availableInstalls(scope), id: installId },
+      });
+      if (!install) return [];
+      const signal = deadlineSignal(TIMEOUT_MS);
+      const { credential } = await installConnection(this.connectionDeps(), install, scope, signal);
+      return credential ? [credential] : [];
+    }
     const server = await this.prisma.mcpServer.findFirst({
       where: { ...availableServers(scope), id: serverId },
       select: { secretId: true },
@@ -654,6 +705,13 @@ export class McpEventClient {
     serverId: string,
     revision: number,
   ) {
+    const installId = installIdOf(serverId);
+    if (installId) {
+      return (
+        (await installStillAuthorized(tx, scope, installId, revision)) &&
+        Boolean(await botInScope(tx, scope))
+      );
+    }
     const [server] = await tx.$queryRaw<Array<Pick<McpServer, "allBots" | "organizationId">>>`
       SELECT "allBots", "organizationId" FROM "mcp_servers"
       WHERE id = ${serverId} AND revision = ${revision}
@@ -686,7 +744,23 @@ export class McpEventClient {
     );
   }
 
-  private async requireServer(scope: Scope, serverId: string) {
+  private async requireServer(scope: Scope, serverId: string): Promise<EventSource> {
+    const installId = installIdOf(serverId);
+    if (installId) {
+      const install =
+        (await botInScope(this.prisma, scope)) &&
+        (await this.prisma.capabilityInstall.findFirst({
+          where: { ...availableInstalls(scope), id: installId },
+          select: { id: true, name: true, source: true, secretId: true, config: true },
+        }));
+      if (!install) throw new McpEventRequestError("This MCP server is unavailable to the bot.");
+      return {
+        id: serverId,
+        revision: installRevision(install),
+        endpoint: install.source,
+        install,
+      };
+    }
     const server =
       (await botInScope(this.prisma, scope)) &&
       (await this.prisma.mcpServer.findFirst({
@@ -695,6 +769,10 @@ export class McpEventClient {
     if (!server?.endpoint)
       throw new McpEventRequestError("This MCP server is unavailable to the bot.");
     return { ...server, endpoint: server.endpoint };
+  }
+
+  private connectionDeps() {
+    return { prisma: this.prisma, secrets: this.secrets };
   }
 
   /** The event's advertised type, required to support one of `deliveries`, and its routing headers. */
@@ -734,23 +812,27 @@ export class McpEventClient {
   }
 
   private async withProtocol<T>(
-    server: McpServer & { endpoint: string },
+    server: EventSource,
     scope: Scope,
     use: (client: EventProtocol, secretValues: () => string[]) => Promise<T>,
   ): Promise<T> {
     const signal = deadlineSignal(TIMEOUT_MS);
     const endpoint = new URL(server.endpoint);
     const localHttp = endpoint.protocol === "http:" && isLocalhostOrLoopbackIp(endpoint.hostname);
-    const material: OAuthMaterial = server.secretId
-      ? await this.material(server.secretId, scope, signal)
-      : {};
-    const oauth = !localHttp
-      ? await this.oauth.providerFor(server, scope, {
-          material,
-          secretId: server.secretId ?? undefined,
-        })
+    // An app connects as its tool calls do: its own headers and credential, never OAuth.
+    const app = server.install
+      ? await installConnection(this.connectionDeps(), server.install, scope, signal)
       : undefined;
-    const configured = new Headers(material.headers);
+    const material: OAuthMaterial =
+      !server.install && server.secretId ? await this.material(server.secretId, scope, signal) : {};
+    const oauth =
+      !server.install && !localHttp
+        ? await this.oauth.providerFor(server, scope, {
+            material,
+            secretId: server.secretId ?? undefined,
+          })
+        : undefined;
+    const configured = new Headers(app ? app.headers : material.headers);
     const reserved = ["accept", "content-type", "mcp-protocol-version", "mcp-method", "mcp-name"];
     for (const name of [...configured.keys()]) {
       if (reserved.includes(name) || name.startsWith("mcp-param-")) configured.delete(name);
@@ -763,6 +845,7 @@ export class McpEventClient {
     }
     const sentTokens = new Set<string>();
     const secretValues = () => [
+      ...(app?.credential ? [app.credential] : []),
       ...oauthMaterialSecrets(material),
       ...this.oauth.defaultClientSecrets(),
       ...sentTokens,

@@ -317,4 +317,146 @@ describePostgres("MCP event webhook delivery (PostgreSQL)", () => {
     expect(both.some(({ status }) => status === "fulfilled")).toBe(true);
     expect(await system.mcpEventSubscription.count({ where: { routineId: routine.id } })).toBe(1);
   });
+
+  it("watches a remote MCP app connected as a capability install, as AgentMail is", async () => {
+    const { spaceId, userId } = identity;
+    const secretStore = new EncryptedSecretStore("test-only-encryption-key");
+    const apiKey = `am_test_${randomUUID()}`;
+    const stored = await secretStore.put(apiKey, {
+      operationId: "test",
+      traceId: "test",
+      spaceId,
+      userId,
+      signal: new AbortController().signal,
+    });
+    await system.secret.create({
+      data: { id: stored.id, userId, spaceId, kind: "connector", ciphertext: stored.ciphertext },
+    });
+    const install = await system.capabilityInstall.create({
+      data: {
+        userId,
+        spaceId,
+        kind: "mcp",
+        name: "AgentMail",
+        source: "https://mail-app.example.test/mcp",
+        secretId: stored.id,
+        allSpaces: true,
+        config: { auth: { name: "x-api-key", type: "header" }, preset: "custom", headers: {} },
+      },
+    });
+    const sourceId = `install:${install.id}`;
+    const args = { inboxId: "team@example.test" };
+    const watch = { kind: "mcp", mcpEvent: { serverId: sourceId, name, arguments: args } };
+    const routine = await system.routine.create({
+      data: { ...identity, name: "Inbox", prompt: "Answer mail", crons: [], active: true, watch },
+    });
+    const sent: Array<{ method: string; apiKey: string | null }> = [];
+    const mcpEvents = new McpEventClient(
+      system,
+      secretStore,
+      new McpOAuthBroker(system, secretStore),
+      {
+        resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+        fetch: async (_url, init) => {
+          const { method } = JSON.parse(Buffer.from(init?.body as ArrayBuffer).toString());
+          sent.push({ method, apiKey: new Headers(init?.headers).get("x-api-key") });
+          const response = (result: unknown) => Response.json({ jsonrpc: "2.0", id: 1, result });
+          if (method === "server/discover") return response({ capabilities: { events: {} } });
+          if (method === "events/list") {
+            return response({
+              resultType: "complete",
+              events: [
+                {
+                  name,
+                  delivery: ["webhook"],
+                  inputSchema: {
+                    type: "object",
+                    properties: {
+                      inboxId: { anyOf: [{ type: "string" }, { type: "string", format: "uuid" }] },
+                    },
+                    required: ["inboxId"],
+                    additionalProperties: false,
+                  },
+                },
+              ],
+            });
+          }
+          if (method === "events/subscribe") return response({ id: "am-sub-1" });
+          return response({});
+        },
+      },
+      false,
+      ORIGIN,
+    );
+    const scope = { spaceId, userId, botId: identity.botId };
+    await expect(mcpEvents.servers(scope)).resolves.toContainEqual({
+      id: sourceId,
+      name: "AgentMail",
+    });
+    const jobs: BackgroundJob[] = [];
+    const jobPublisher = {
+      enqueue: async (job: BackgroundJob) => {
+        jobs.push(job);
+      },
+      cancel: async () => undefined,
+    };
+    const executor = createRunExecutor({
+      prisma: system,
+      mcpEvents,
+      jobs: jobPublisher,
+      events: {
+        append: (input: Parameters<typeof appendEvent>[1]) => appendEvent(system, input),
+        notify: async () => undefined,
+      },
+    } as unknown as Parameters<typeof createRunExecutor>[0]);
+    const due = new Date(Date.now() - 1_000);
+    await system.routine.update({ where: { id: routine.id }, data: { nextRunAt: due } });
+    await executor.wakeRoutine(routine.id, due.toISOString());
+    expect(sent.map(({ method }) => method)).toEqual([
+      "server/discover",
+      "events/list",
+      "events/subscribe",
+    ]);
+    expect(sent.every((request) => request.apiKey === apiKey)).toBe(true);
+    const subscription = await system.mcpEventSubscription.findUniqueOrThrow({
+      where: { routineId: routine.id },
+    });
+    expect(subscription).toMatchObject({ serverId: sourceId, remoteId: "am-sub-1" });
+
+    const deps = { prisma: system, jobs: jobPublisher, mcpEvents };
+    const delivery = {
+      eventId: "am-evt-1",
+      name,
+      timestamp: "2026-12-09T09:00:00Z",
+      data: { subject: "Hello", echoed: apiKey },
+    };
+    await expect(acceptMcpEventDelivery(deps, subscription, delivery)).resolves.toBe("accepted");
+    const woken = await system.routine.findUniqueOrThrow({ where: { id: routine.id } });
+    await executor.wakeRoutine(routine.id, woken.nextRunAt!.toISOString());
+    const [run] = await system.run.findMany({
+      where: { routineId: routine.id },
+      include: { task: true },
+    });
+    expect(run?.task.prompt).toContain("Hello");
+    // The app's key is redacted from the event as it is from the app's tool results.
+    expect(run?.task.prompt).not.toContain(apiKey);
+
+    // A changed connection or a removed app no longer authorizes a run made with the old one.
+    const revision = subscription.serverRevision;
+    await expect(
+      system.$transaction((tx) => mcpEvents.stillAuthorized(tx, scope, sourceId, revision)),
+    ).resolves.toBe(true);
+    await system.capabilityInstall.update({
+      where: { id: install.id },
+      data: { config: { auth: { name: "x-agentmail-key", type: "header" }, headers: {} } },
+    });
+    await expect(
+      system.$transaction((tx) => mcpEvents.stillAuthorized(tx, scope, sourceId, revision)),
+    ).resolves.toBe(false);
+    await system.capabilityInstall.delete({ where: { id: install.id } });
+    await expect(mcpEvents.servers(scope)).resolves.not.toContainEqual(
+      expect.objectContaining({ id: sourceId }),
+    );
+    await expect(mcpEvents.types(scope, sourceId)).rejects.toThrow("unavailable to the bot");
+  });
 });
