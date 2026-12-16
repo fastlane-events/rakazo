@@ -6,6 +6,7 @@ import { MAX_RETRY_AFTER_MS } from "@rakazo/core";
 import type { Adapter, ChatInstance } from "chat";
 import { describe, expect, it, vi } from "vitest";
 import {
+  enrichSlackReaction,
   enrichSlackTeamRoom,
   slackOutbound,
 } from "../providers/messaging/slack/slack-messaging.js";
@@ -206,6 +207,99 @@ describe("ChatSdkMessagingSurface inbound", () => {
       }
     },
   );
+
+  it.each([
+    ["USENDER", "reaction_added", 1],
+    ["UBOT", "reaction_added", 0],
+    ["USENDER", "reaction_removed", 0],
+  ])("delivers a Slack %s %s as %i ambient thread messages", async (user, type, delivered) => {
+    const signingSecret = "test-slack-signing-secret";
+    const target = {
+      type: "message",
+      user: "UAUTHOR",
+      text: "New visual, ok?",
+      ts: "1700000000.000002",
+      thread_ts: "1700000000.000001",
+    };
+    const adapter = createSlackAdapter({
+      botToken: "xoxb-fake",
+      botUserId: "UBOT",
+      signingSecret,
+      webClientOptions: {
+        adapter: async (config) => ({
+          data: {
+            ok: true,
+            messages: [target],
+            user: { name: "test-user", real_name: "Test User" },
+          },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+          request: { path: "/api/stub" },
+        }),
+      },
+    });
+    const surface = new ChatSdkMessagingSurface([
+      {
+        provider: "slack",
+        capabilities: { direct: true, groups: true, receipt: "reaction" },
+        adapter,
+        enrichTeamRoom: enrichSlackTeamRoom,
+        enrichReaction: enrichSlackReaction,
+      },
+    ]);
+    const events: MessagingInboundEvent[] = [];
+    surface.onInbound(async (event) => {
+      events.push(event);
+    });
+    const body = JSON.stringify({
+      type: "event_callback",
+      team_id: "TTEST",
+      event_id: "EvREACTION",
+      authorizations: [{ user_id: "UBOT", is_bot: true }],
+      event: {
+        type,
+        user,
+        reaction: "white_check_mark",
+        item: { type: "message", channel: "CTEST", ts: target.ts },
+        event_ts: "1700000000.000009",
+      },
+    });
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = createHmac("sha256", signingSecret)
+      .update(`v0:${timestamp}:${body}`)
+      .digest("hex");
+    try {
+      const response = await surface.handleWebhook(
+        "slack",
+        new Request("https://rakazo.test/api/v1/messaging/webhook/slack", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-slack-request-timestamp": timestamp,
+            "x-slack-signature": `v0=${signature}`,
+          },
+          body,
+        }),
+      );
+      expect(response?.status).toBe(200);
+      expect(events).toHaveLength(delivered);
+      if (!delivered) return;
+      expect(events[0]).toMatchObject({
+        handle: "1700000000.000002:reaction:1700000000.000009",
+        threadId: "slack:CTEST:1700000000.000001",
+        conversationKey: "CTEST",
+        replyThreadId: "1700000000.000001",
+        kind: "ambient",
+        isReaction: true,
+        from: "USENDER",
+        content: expect.stringMatching(/:white_check_mark:.*New visual, ok\?/),
+      });
+    } finally {
+      await surface.shutdown();
+    }
+  });
 
   it("normalizes a DM into a provider-neutral inbound message", async () => {
     const { surface, events } = createSurface();

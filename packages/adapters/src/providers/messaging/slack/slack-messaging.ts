@@ -50,6 +50,7 @@ export const slackMessaging = defineMessagingPlatform({
       capabilities: { direct: true, groups: true, receipt: "reaction" },
       adapter,
       enrichTeamRoom: enrichSlackTeamRoom,
+      enrichReaction: enrichSlackReaction,
       redeliveryKeys: slackRedeliveryKeys,
       isPermanentSendError: (error) => SLACK_PERMANENT_ERRORS.has(slackPlatformError(error) ?? ""),
     };
@@ -127,6 +128,22 @@ export function enrichSlackTeamRoom(
     enrichment.kind = eventType === "app_mention" || base.mentionsBot ? "mention" : "ambient";
   }
   return enrichment;
+}
+
+/** Where a `reaction_added` event belongs; `event_ts` tells each reaction from its redelivery. */
+export function enrichSlackReaction(raw: unknown, threadId: string) {
+  const event = asRecord(raw) ?? {};
+  const item = asRecord(event.item) ?? {};
+  const channel = stringField(item, "channel");
+  const messageTs = stringField(item, "ts");
+  const eventTs = stringField(event, "event_ts");
+  if (!channel || !messageTs || !eventTs) return null;
+  return {
+    handle: `${messageTs}:reaction:${eventTs}`,
+    conversationKey: channel,
+    // The adapter resolved the thread's root: `slack:CHANNEL:threadTs`.
+    replyThreadId: threadId.split(":")[2] || messageTs,
+  };
 }
 
 function slackPlatformError(error: unknown): string | undefined {

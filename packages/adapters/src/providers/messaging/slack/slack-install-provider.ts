@@ -27,6 +27,7 @@ const SCOPES = [
   "mpim:read",
   "mpim:history",
   "users:read",
+  "reactions:read",
   "reactions:write",
   "files:read",
   "files:write",

@@ -19,9 +19,18 @@ import type {
 import { trimEndChars } from "@rakazo/contracts";
 import { deadlineSignal, MAX_RETRY_AFTER_MS, withAbort } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import type { Adapter, Attachment, Message, PostableMarkdown, Root, Thread } from "chat";
+import type {
+  Adapter,
+  Attachment,
+  Message,
+  PostableMarkdown,
+  ReactionEvent,
+  Root,
+  Thread,
+} from "chat";
 import { Chat, isLinkNode, paragraph, parseMarkdown, root, text, toPlainText, walkAst } from "chat";
 import { getLarkTextParts } from "../providers/messaging/lark/text-parts.js";
+import { reactionContent } from "./reaction.prompt.js";
 
 /** Link destinations, omitting platforms that cannot currently verify one. */
 export function messagingAddresses(
@@ -152,6 +161,14 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
     raw: unknown,
     base: MessagingInboundMessage,
   ) => Partial<MessagingInboundMessage>;
+  /**
+   * Team-room fields of an emoji reaction someone added, from its raw payload and the adapter's
+   * thread id. The surface delivers reactions only for platforms that set this.
+   */
+  enrichReaction?: (
+    raw: unknown,
+    threadId: string,
+  ) => Pick<MessagingInboundMessage, "handle" | "conversationKey" | "replyThreadId"> | null;
 }
 
 /** One mounted platform with its own Chat SDK instance. */
@@ -248,6 +265,18 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       chat.onNewMention(deliver);
       chat.onSubscribedMessage(deliver);
       chat.onNewMessage(/(?:)/, deliver);
+      if (platform.enrichReaction) {
+        chat.onReaction(async (reaction) => {
+          const event = await this.toInboundReaction(mounted, reaction);
+          if (!event) return;
+          try {
+            await this.sink?.(event);
+          } catch (error) {
+            webhookDrain.getStore()?.failedKeys.push(chatDedupeKey(platform.adapter, event.handle));
+            throw error;
+          }
+        });
+      }
     }
   }
 
@@ -501,7 +530,12 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
           drain.pending.push(task);
         },
       });
-      await Promise.all(drain.pending);
+      // A task can register more work as it runs: Slack looks up a reaction's thread first.
+      for (let settled = 0; settled < drain.pending.length; ) {
+        const batch = drain.pending.slice(settled);
+        settled = drain.pending.length;
+        await Promise.all(batch);
+      }
       return adapterResponse;
     });
     const payload = parseJson(body);
@@ -521,6 +555,44 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       for (const status of platform.peekStatuses(payload)) await this.sink?.(status);
     }
     return response;
+  }
+
+  /** A reaction in a room as an ambient message, so the room's listening rules decide on it. */
+  private async toInboundReaction(
+    mounted: MountedPlatform,
+    reaction: ReactionEvent,
+  ): Promise<MessagingInboundMessage | null> {
+    const { platform } = mounted;
+    const { user, threadId, messageId, thread } = reaction;
+    if (!reaction.added || user.isMe || thread.isDM || !platform.capabilities.groups) return null;
+    const enrichment = platform.enrichReaction?.(reaction.raw, threadId);
+    if (!enrichment) return null;
+    const target = await bestEffort(
+      "read the message a reaction was put on",
+      platform.adapter.fetchMessage?.(threadId, messageId) ?? Promise.resolve(null),
+    );
+    const fromLabel = user.fullName || user.userName || null;
+    return {
+      type: "message",
+      provider: platform.provider,
+      threadId: toProviderThreadId(mounted, threadId),
+      isDirect: false,
+      from: user.userId,
+      fromLabel: fromLabel === user.userId ? null : fromLabel,
+      channelName: null,
+      participants: [],
+      content: reactionContent(
+        reaction.rawEmoji,
+        target
+          ? { senderName: target.author.fullName || target.author.userName, text: target.text }
+          : undefined,
+      ),
+      mediaUrl: null,
+      kind: "ambient",
+      isReaction: true,
+      ...(user.isBot === true ? { senderIsBot: true } : {}),
+      ...enrichment,
+    };
   }
 
   private toInbound(

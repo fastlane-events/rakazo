@@ -150,7 +150,7 @@ export async function teamChatSenderCanWakeMessageRoutines(
   deps: Pick<MessagingInboundDeps, "prisma">,
   event: MessagingInboundMessage,
 ): Promise<boolean> {
-  if (event.senderIsBot) return false;
+  if (event.senderIsBot || event.isReaction) return false;
 
   const linkedIdentity = await deps.prisma.messagingIdentity.findUnique({
     where: { provider_address: { provider: event.provider, address: event.from } },

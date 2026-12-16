@@ -337,9 +337,9 @@ For Slack workspace installations, set `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`,
 API origin (`API_URL`). Enable distribution in the Slack app's Manage Distribution
 settings so other workspaces can install it. Enable Slack Events API delivery to
 `https://app.example.com/api/v1/messaging/webhook/slack`, with `app_mention`,
-`message.im`, `message.channels`, `message.groups`, `message.mpim`, and
-`app_uninstalled`. Enable the app's Messages tab. The install flow requests the
-message/history, channel/user lookup, file read and write, and reaction-write scopes it uses;
+`message.im`, `message.channels`, `message.groups`, `message.mpim`,
+`reaction_added`, and `app_uninstalled`. Enable the app's Messages tab. The install flow requests the
+message/history, channel/user lookup, file read and write, and reaction read and write scopes it uses;
 reinstall the Slack app after changing scopes. Socket Mode is not used.
 
 In Messaging settings, select **Connect** on the Slack row and pick the bot that answers

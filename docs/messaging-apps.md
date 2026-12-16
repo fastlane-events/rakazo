@@ -110,6 +110,8 @@ settings. Open a conversation's **Settings** to decide how the bot behaves there
 
 - **Listening**: **Listen** to everything, or **Mentions only**. Either way, the bot answers when
   mentioned directly.
+- **Reactions**: in a room the bot listens to, an emoji reaction counts like a message, so "Publish
+  when someone reacts with ✅" works as room guidance.
 - **Room guidance**: plain-language rules for the room, such as "Engage when someone asks about
   invoices. Ignore small talk."
 - **Automated senders**: for each bot or integration that posts in the room, choose **Ignore**,
