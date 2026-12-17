@@ -38,6 +38,7 @@ import {
   SUBAGENT_HIDDEN_TOOLS,
 } from "./run-tool-selection.js";
 import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
+import { chatChannelTools } from "./run-tools-chat-channels.js";
 import { computerTools, pageBrowserTool } from "./run-tools-computer.js";
 import { emailTools } from "./run-tools-email.js";
 import { feedbackTools } from "./run-tools-feedback.js";
@@ -93,6 +94,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(messagingTools),
   ...Object.entries(phoneCallTools),
   ...Object.entries(joinSlackTools),
+  ...Object.entries(chatChannelTools),
   ...Object.entries(secretTools),
   ...Object.entries(fleetTools),
   ["user_computer_list", userComputerList],
@@ -299,8 +301,11 @@ async function dispatchTool(
   ) {
     return refuse(refusal("phone_calls_unavailable", `${name} is not available in this run.`));
   }
-  if (Object.hasOwn(joinSlackTools, name) && !ctx.tools.offered.some((tool) => tool.name === name))
-    return refuse(refusal("join_slack_unavailable", `${name} is not available in this run.`));
+  if (
+    (Object.hasOwn(joinSlackTools, name) || Object.hasOwn(chatChannelTools, name)) &&
+    !ctx.tools.offered.some((tool) => tool.name === name)
+  )
+    return refuse(refusal("chat_setup_unavailable", `${name} is not available in this run.`));
   if (COMPUTER_TOOL_NAMES.has(name) && ctx.computer?.available === false) {
     return refuse(refusal("computer_unavailable", computerUnavailableToolReason(name)));
   }

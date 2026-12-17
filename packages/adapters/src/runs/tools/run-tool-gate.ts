@@ -436,14 +436,16 @@ export async function gateToolCall(
             ),
           )
         : false));
+  const ownerOnlyCard =
+    name === "join_slack" || (name === "set_channel_behavior" && request.heldForApproval);
   const plan = USER_COMPUTER_TOOLS.has(name)
     ? await userComputerGate(ctx, approvalResolved.decision === "deny", name, args, mode)
     : planActionGate({
         resolved: approvalResolved,
-        // A space owner's card is the only consent for adding an agent to a workspace, so even a
-        // space that never asks shows it.
-        mode: name === "join_slack" ? "ask" : mode,
-        mandatory: mandatoryInAnyRun,
+        // These cards are one person's consent (a space owner's, or the member who linked a
+        // channel), so even a space that never asks, or an Always allow rule, shows them.
+        mode: ownerOnlyCard ? "ask" : mode,
+        mandatory: mandatoryInAnyRun || ownerOnlyCard,
         steerable:
           mode === "never" &&
           (outsideScreenshot ||

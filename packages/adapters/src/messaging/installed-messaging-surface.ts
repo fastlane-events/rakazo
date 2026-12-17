@@ -1,5 +1,6 @@
 import type {
   AdapterContext,
+  MessagingBotChannels,
   MessagingInboundEvent,
   MessagingInboundMessage,
   MessagingInstallation,
@@ -27,6 +28,7 @@ const MAX_CACHED_SURFACES = 128;
 /** Independent Chat SDK instances isolate workspace tokens, caches and dedupe state. */
 export class InstalledMessagingSurface implements MessagingSurface {
   ownAgents?: MessagingOwnAgents;
+  channels?: MessagingBotChannels;
   private readonly surfaces = new Map<string, CachedSurface>();
   private sink: ((event: MessagingInboundEvent) => Promise<void>) | undefined;
   constructor(

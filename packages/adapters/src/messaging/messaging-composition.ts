@@ -4,6 +4,7 @@ import { SlackAppManager } from "../providers/messaging/slack/slack-app-manager.
 import { SlackInstallProvider } from "../providers/messaging/slack/slack-install-provider.js";
 import type { SecretCleanupDeps } from "../secrets/secret-cleanup.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
+import { InstalledBotChannels } from "./installed-bot-channels.js";
 import { InstalledMessagingSurface } from "./installed-messaging-surface.js";
 import { MessagingInstallations } from "./messaging-installations.js";
 import { MessagingOwnApps } from "./messaging-own-apps.js";
@@ -71,5 +72,6 @@ export function installedMessaging(
   installations.ownApps = ownApps;
   const messaging = new InstalledMessagingSurface(installations, provider, fallback);
   messaging.ownAgents = ownApps;
+  messaging.channels = new InstalledBotChannels(installations, provider);
   return { messaging, installations };
 }

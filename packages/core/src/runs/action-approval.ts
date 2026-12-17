@@ -317,6 +317,9 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "claim_email_address",
   // Only confirms the bot was added.
   "join_slack",
+  // Only confirm the bot joined a channel, or the channel settings it saved.
+  "join_channel",
+  "set_channel_behavior",
   "delete_email",
   "end_call",
   "feedback",

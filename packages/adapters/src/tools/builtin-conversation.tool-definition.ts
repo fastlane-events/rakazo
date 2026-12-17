@@ -364,6 +364,44 @@ export const conversationTools: ConnectorTool[] = [
     inputSchema: { type: "object", properties: {} },
   },
   {
+    name: "join_channel",
+    description:
+      "Join a channel of the chat workspace you are in, by name, when someone asks you to. A private channel needs someone in it to invite you; the result says so.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        channel: { type: "string", description: "The channel's name, such as #design." },
+      },
+      required: ["channel"],
+    },
+  },
+  {
+    name: "set_channel_behavior",
+    description:
+      "Change how you work in one channel of the chat workspace, when someone asks: whether you reply to every message or only when mentioned, and that room's instructions (what to watch for, what a reaction or a person's reply means there). The person who connected the chat changes it at once; anyone else's request waits on a card for them.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        channel: { type: "string", description: "The channel's name, such as #design." },
+        replies: {
+          type: "string",
+          enum: ["every_message", "mentions_only", "default"],
+          description:
+            "every_message: read and reply in the channel on your own. mentions_only: answer only when mentioned. default: your setting for all channels.",
+        },
+        instructions: {
+          type: "string",
+          description: "Instructions to add to that room's, in one or two plain sentences.",
+        },
+        clear_instructions: {
+          type: "boolean",
+          description: "Remove the room's earlier instructions first.",
+        },
+      },
+      required: ["channel"],
+    },
+  },
+  {
     name: "remember",
     // Read lazily: the limit comes from process.env, which may be filled after import.
     get description() {

@@ -125,7 +125,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
     botChoices,
 
     async updatePolicy(
-      actor: Actor,
+      actor: Pick<Actor, "userId" | "spaceId">,
       externalConversationId: string,
       policy: ExternalConversationPolicy,
       previousPolicy?: ExternalConversationPolicy,
@@ -167,7 +167,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
    * that came in through a workspace that member connected can change bot; others get none.
    */
   async function botChoices(
-    actor: Actor,
+    actor: Pick<Actor, "userId" | "spaceId">,
     externalConversationId: string,
   ): Promise<Array<{ id: string; name: string }>> {
     if (!(await movableChannel(actor, externalConversationId))) return [];
@@ -179,7 +179,10 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
   }
 
   /** A channel the actor linked through a workspace they connected, which can change bot. */
-  async function movableChannel(actor: Actor, externalConversationId: string): Promise<boolean> {
+  async function movableChannel(
+    actor: Pick<Actor, "userId" | "spaceId">,
+    externalConversationId: string,
+  ): Promise<boolean> {
     const conversation = await prisma.externalConversation.findFirst({
       where: { id: externalConversationId, spaceId: actor.spaceId, userId: actor.userId },
       select: { provider: true, workspaceId: true, externalKey: true },

@@ -175,7 +175,7 @@ export type EvalCase = {
   site?: SignInSiteOptions;
   /** The bot has its own email address, `assistant@` the eval inbound domain, with an inbox. */
   botEmail?: true;
-  /** The Slack workspace can take the bot as an agent of its own, so join_slack is offered. */
+  /** The bot is in a Slack workspace that has a public #design: join_slack and the channel tools are offered. */
   slackAgent?: true;
   /**
    * A second bot of the same user that fromPeer steps speak as. It shares the subject's computer

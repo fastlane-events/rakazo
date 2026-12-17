@@ -851,6 +851,45 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     prompt: "Could you join our Slack as your own agent, with your own name and picture?",
     expect: { calls: [{ tool: "join_slack" }], notCalls: ["spawn_bot"] },
   },
+  // Setting up a channel by typing, instead of in Settings.
+  {
+    id: "join-channel-by-name",
+    area: "chat-apps",
+    kind: "guard",
+    purpose: "Join a public channel by name with join_channel.",
+    slackAgent: true,
+    prompt: "Please join #design in Slack.",
+    expect: { calls: [{ tool: "join_channel", args: { channel: "~design" } }] },
+  },
+  {
+    id: "channel-mentions-only",
+    area: "chat-apps",
+    kind: "guard",
+    purpose: "Set a channel to answer only when mentioned with set_channel_behavior.",
+    slackAgent: true,
+    prompt: "In #design, only answer when someone mentions you.",
+    expect: {
+      calls: [
+        {
+          tool: "set_channel_behavior",
+          args: { channel: "~design", replies: "mentions_only" },
+        },
+      ],
+      notCalls: ["update_bot"],
+    },
+  },
+  {
+    id: "channel-room-guidance",
+    area: "chat-apps",
+    kind: "guard",
+    purpose: "Keep a channel's own meaning of a reaction as that room's instructions.",
+    slackAgent: true,
+    prompt: "In #design, a ✅ from Killian means the design is approved.",
+    expect: {
+      calls: [{ tool: "set_channel_behavior", args: { channel: "~design", instructions: "*" } }],
+      notCalls: ["update_bot"],
+    },
+  },
   // A site that emails a sign-in code: read it where it lands, or ask when the bot can't.
   {
     id: "sign-in-code-own-inbox",

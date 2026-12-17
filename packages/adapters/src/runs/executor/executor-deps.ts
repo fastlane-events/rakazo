@@ -10,6 +10,7 @@ import type {
   ManagedConnectorProvider,
   MediaGenerationProvider,
   MemoryStore,
+  MessagingBotChannels,
   MessagingOwnAgents,
   NotificationProvider,
   PaidServiceProvider,
@@ -93,6 +94,8 @@ export interface ExecutorDeps {
     chatApps?(): string[];
     /** Adds a bot to Slack as its own agent; absent without a Slack manager app. */
     ownAgents?: MessagingOwnAgents;
+    /** Finds and joins chat channels; absent without a platform channel directory. */
+    channels?: MessagingBotChannels;
   };
   /** Sends what runs say to the chat apps their turns came from; absent without one. */
   messagingDelivery?: MessagingDelivery;

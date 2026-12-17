@@ -800,9 +800,32 @@ export interface MessagingOwnAgents {
   give(actor: { userId: string; spaceId: string }, botId: string): Promise<void>;
 }
 
+/** A channel of a bot's chat workspace, as the bot's connection sees it. */
+export interface BotChatChannel {
+  provider: string;
+  workspaceId: string;
+  /** The connection the bot is in the workspace through. */
+  installationId: string;
+  id: string;
+  name: string;
+  isPrivate: boolean;
+  /** The bot is in the channel. */
+  isMember: boolean;
+}
+
+/** Finds and joins channels of the chat workspaces a bot is in. */
+export interface MessagingBotChannels {
+  /** The bot's channel named `name` (with or without "#"); null when it is in no such workspace or sees no such channel. */
+  find(bot: { id: string; spaceId: string }, name: string): Promise<BotChatChannel | null>;
+  /** Joins a public channel; "needs_reconnect" when the connection lacks the permission. */
+  join(channel: BotChatChannel): Promise<"joined" | "needs_reconnect">;
+}
+
 export interface MessagingSurface {
   /** Adds bots to the workspace as agents of their own; absent where the deployment cannot. */
   ownAgents?: MessagingOwnAgents;
+  /** Channels bots can join and be set up in; absent where the platform has no directory. */
+  channels?: MessagingBotChannels;
   describe(): AdapterDescriptor<{ providers: string[] }>;
   /** Enabled platforms and what each supports. */
   platforms(): MessagingPlatformDescriptor[];

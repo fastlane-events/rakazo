@@ -492,6 +492,22 @@ export class MessagingInstallations implements MessagingInstallationStore {
     return this.load({ id });
   }
 
+  async forBot(provider: string, bot: { id: string; spaceId: string }) {
+    const rows = await runAsSystem("find a bot's messaging connection", () =>
+      this.prisma.messagingInstallation.findMany({
+        where: { provider, spaceId: bot.spaceId, botId: bot.id },
+        select: { id: true },
+        // A bot's own app ("" sorts last) before the shared one routed to it.
+        orderBy: [{ appKey: "desc" }, { id: "asc" }],
+      }),
+    );
+    for (const row of rows) {
+      const installation = await this.load({ id: row.id });
+      if (installation) return installation;
+    }
+    return null;
+  }
+
   private async load(
     where:
       | { id: string }

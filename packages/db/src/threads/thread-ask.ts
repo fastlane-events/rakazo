@@ -56,10 +56,10 @@ import { publishSpaceChange } from "../spaces/space-changes.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
 import type { FinalizeRunResult } from "./events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
-import { approveJoinSlack } from "./join-slack-approval.js";
 import { changeMessageBlocks, readMessageBlocks } from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
 import { editOutgoingDraft } from "./outgoing-draft.js";
+import { approveOwnerOnlyEffect } from "./owner-only-approvals.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
 
 export const STRATEGIC_INITIATIVE_NONCE_PREFIX = "strategic-initiative";
@@ -490,7 +490,7 @@ async function commitAnswerRunInput(
     }
     const decided =
       approvalAnswer === "allow" || approvalAnswer === "always" ? "approved" : "denied";
-    await approveJoinSlack(tx, approvalEffect!, decided, input);
+    await approveOwnerOnlyEffect(tx, approvalEffect!, decided, input);
     const answered = await tx.externalEffect.updateMany({
       where: { id: approvalEffect!.id, status: approvalEffectStatusSources(decided) },
       // An expired card carries a result, so a later call may ask again: nobody denied it.

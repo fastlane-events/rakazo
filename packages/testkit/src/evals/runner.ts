@@ -122,6 +122,23 @@ export async function runTrial(
       preview: async () => ({ botName: "Assistant", workspaceName: "Northwind" }),
       give: async () => undefined,
     };
+  // The workspace has a public #design the bot is not in yet; joining it succeeds.
+  if (scenario.slackAgent)
+    messaging.channels = {
+      find: async (_bot, name) =>
+        name.replace(/^#/, "").toLowerCase() === "design"
+          ? {
+              provider: "slack",
+              workspaceId: "T-EVAL",
+              installationId: "eval-install",
+              id: "C-DESIGN",
+              name: "design",
+              isPrivate: false,
+              isMember: false,
+            }
+          : null,
+      join: async () => "joined",
+    };
   scenario.configure?.(services);
   const apps = scenario.apps?.(new Date()) ?? [];
   const site = scenario.site ? new SignInSite(scenario.site) : undefined;

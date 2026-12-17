@@ -400,6 +400,7 @@ export function createRunRuntime(
               Boolean(isMessagingInstallationActive),
             ).map(messagingProviderName),
           ownAgents: messaging.ownAgents,
+          channels: messaging.channels,
         }
       : undefined,
     messagingDelivery,

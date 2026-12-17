@@ -40,8 +40,12 @@ import {
 } from "./run-tool-selection.prompt.js";
 import { USER_COMPUTER_SCREEN_TOOLS, USER_COMPUTER_TOOLS } from "./run-tools-user-computer.js";
 
-/** Someone asks for join_slack while talking to the bot; its card waits for a space owner. */
+/**
+ * Someone asks for join_slack or a channel change while talking to the bot; a card waits for the
+ * person who may approve it.
+ */
 const JOIN_SLACK_TRIGGERS: ReadonlySet<string> = new Set(PERSON_RUN_TRIGGERS);
+const CHAT_CHANNEL_TOOLS: ReadonlySet<string> = new Set(["join_channel", "set_channel_behavior"]);
 export const READ_ONLY_AGENT_TOOLS = new Set([
   "computer_observe",
   "list_files",
@@ -211,6 +215,8 @@ export function selectBuiltinToolsForRun(options: {
   emailSend?: boolean;
   /** This server can add bots to Slack as agents of their own. */
   joinSlack?: boolean;
+  /** Offers joining and setting up chat channels. */
+  chatChannels?: boolean;
 }) {
   const disabled = disabledBuiltinToolSet(options.disabledBuiltinTools);
   const ownerStartedRun = isOwnerStartedRun(
@@ -282,6 +288,8 @@ export function selectBuiltinToolsForRun(options: {
       (emailClaimOffered || tool.name !== "claim_email_address") &&
       ((options.joinSlack && JOIN_SLACK_TRIGGERS.has(options.trigger)) ||
         tool.name !== "join_slack") &&
+      ((options.chatChannels && JOIN_SLACK_TRIGGERS.has(options.trigger)) ||
+        !CHAT_CHANNEL_TOOLS.has(tool.name)) &&
       (options.userComputer || tool.name !== "user_computer_shell") &&
       (options.userComputer || options.userComputerScreen || tool.name !== "user_computer_list") &&
       (options.userComputerScreen || !USER_COMPUTER_SCREEN_TOOLS.has(tool.name)) &&

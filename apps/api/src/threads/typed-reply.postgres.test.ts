@@ -1036,6 +1036,79 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     ).resolves.toMatchObject({ status: "queued" });
   });
 
+  it("lets only the member who linked a channel approve changing it there", async () => {
+    const effectId = randomUUID();
+    const fixture = await waitingCard({
+      kind: "ask",
+      text: "Change how Alpha works in #design?",
+      status: "pending",
+      approvalEffectId: effectId,
+      actions: [
+        { id: "allow", label: "Allow once" },
+        { id: "deny", label: "Deny" },
+      ],
+    });
+    const conversation = await system.externalConversation.create({
+      data: {
+        provider: "slack",
+        workspaceId: `T-${effectId}`,
+        externalKey: `install:${effectId}`,
+        conversationId: `slack~install:${effectId}:`,
+        spaceId: actor.spaceId,
+        botId: fixture.run.botId,
+        userId: "someone-else",
+      },
+    });
+    const request = { externalConversationId: conversation.id };
+    await system.externalEffect.create({
+      data: {
+        id: effectId,
+        spaceId: actor.spaceId,
+        runId: fixture.run.id,
+        idempotencyKey: approvalEffectKey(fixture.run.id, "set_channel_behavior", request),
+        kind: "set_channel_behavior",
+        status: "intended",
+        request,
+      },
+    });
+    const approve = () =>
+      runAsTenant(actor, () =>
+        answerRunInput(prisma, {
+          spaceId: actor.spaceId,
+          threadId,
+          runId: fixture.run.id,
+          messageId: fixture.message.id,
+          answeredByUserId: actor.userId,
+          answer: "allow",
+        }),
+      );
+
+    // Someone else linked the channel: this member's approval is refused and nothing moves.
+    await expect(approve()).rejects.toThrow("Only the person who connected this chat");
+    await expect(
+      system.externalEffect.findUniqueOrThrow({ where: { id: effectId } }),
+    ).resolves.toMatchObject({ status: "intended", request });
+    await expect(
+      system.run.findUniqueOrThrow({ where: { id: fixture.run.id } }),
+    ).resolves.toMatchObject({ status: "waiting_input" });
+
+    // The member who linked it approves, and the replay acts as them.
+    await system.externalConversation.update({
+      where: { id: conversation.id },
+      data: { userId: actor.userId },
+    });
+    await expect(approve()).resolves.toBe(true);
+    const approved = { ...request, approvedByUserId: actor.userId };
+    await expect(
+      system.externalEffect.findUniqueOrThrow({ where: { id: effectId } }),
+    ).resolves.toMatchObject({
+      status: "approved",
+      request: approved,
+      idempotencyKey: approvalEffectKey(fixture.run.id, "set_channel_behavior", approved),
+    });
+    await system.externalConversation.delete({ where: { id: conversation.id } });
+  });
+
   it.each(["secret", "login", "approval"] as const)(
     "leaves a %s card and its run pending",
     async (kind) => {

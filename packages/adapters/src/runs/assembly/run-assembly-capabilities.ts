@@ -823,6 +823,7 @@ export async function selectRunTools(
       emailClaimable: Boolean(deps.inboundEmailDomain) && !emailName && run.userId === bot.userId,
       emailSend: Boolean(deps.email),
       joinSlack: Boolean(deps.messaging?.ownAgents),
+      chatChannels: Boolean(deps.messaging?.channels),
     }).filter(
       (tool) => tool.name !== "run_subagent" || backgroundHelpersAllowed({ trigger: run.trigger }),
     ),

@@ -1,6 +1,7 @@
 import type {
   AdapterContext,
   AdapterDescriptor,
+  MessagingBotChannels,
   MessagingCapabilities,
   MessagingInboundEvent,
   MessagingInboundMessage,
@@ -49,6 +50,7 @@ export interface MessagingTeamChatEmulatorOptions {
 export class MessagingTeamChatEmulator implements MessagingSurface {
   /** Set by a test or eval that lets bots join the workspace as agents of their own. */
   ownAgents?: MessagingOwnAgents;
+  channels?: MessagingBotChannels;
   readonly provider: string;
   readonly sent: TeamChatEmulatorSentPost[] = [];
   private readonly capabilities: MessagingCapabilities;

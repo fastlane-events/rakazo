@@ -8,6 +8,7 @@ import {
   readBoundedText,
 } from "../../../messaging/chat-sdk-surface.js";
 import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platforms.js";
+import { SlackChannelDirectory } from "./slack-channel-directory.js";
 import { slackOutbound } from "./slack-messaging.js";
 
 const MAX_OAUTH_RESPONSE_BYTES = 64 * 1024;
@@ -19,6 +20,8 @@ export const SLACK_BOT_SCOPES = [
   "chat:write",
   "channels:read",
   "channels:history",
+  // Lets a bot join a public channel when someone asks it to in chat.
+  "channels:join",
   "groups:read",
   "groups:history",
   "im:read",
@@ -104,6 +107,10 @@ export class SlackInstallProvider implements MessagingInstallProvider {
     return new ChatSdkMessagingSurface(
       messagingPlatformsFromEnv({ slackBotToken: credential, slackSigningSecret: signingSecret }),
     );
+  }
+
+  channels(credential: string) {
+    return new SlackChannelDirectory(credential, this.fetcher);
   }
 
   /**

@@ -339,8 +339,10 @@ settings so other workspaces can install it. Enable Slack Events API delivery to
 `https://app.example.com/api/v1/messaging/webhook/slack`, with `app_mention`,
 `message.im`, `message.channels`, `message.groups`, `message.mpim`,
 `reaction_added`, and `app_uninstalled`. Enable the app's Messages tab. The install flow requests the
-message/history, channel/user lookup, file read and write, and reaction read and write scopes it uses;
-reinstall the Slack app after changing scopes. Socket Mode is not used.
+message/history, channel/user lookup, channel join (`channels:join`, so a bot can join a public
+channel it is asked to), file read and write, and reaction read and write scopes it uses;
+reinstall the Slack app after changing scopes. Workspaces connected before `channels:join` was
+added must be connected again before bots can join channels themselves; `/invite` still works. Socket Mode is not used.
 
 In Messaging settings, select **Connect** on the Slack row and pick the bot that answers
 in the workspace from the open space. **Change bot** in the workspace's menu moves it,

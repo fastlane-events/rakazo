@@ -78,10 +78,9 @@ import {
 } from "../lifecycle/run-effects.js";
 import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
+import { CARD_PREPARED_TOOLS, prepareCardTool } from "./run-tool-card-prepare.js";
 import { BUILTIN_AGENT_TOOL_NAMES, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
-import { prepareJoinSlack } from "./run-tools-join-slack.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
-import { preparePlaceCall } from "./run-tools-phone-calls.js";
 import { scheduleCreateRefusal, scheduleUpdatePreview } from "./run-tools-tasks.js";
 import { USER_COMPUTER_TOOLS } from "./run-tools-user-computer.js";
 
@@ -614,9 +613,8 @@ export async function prepareToolRequest(
       }
     }
   }
-  if ((name === "place_call" || name === "join_slack") && nextApprovedTool !== name) {
-    const prepared =
-      name === "place_call" ? await preparePlaceCall(ctx, args) : await prepareJoinSlack(ctx);
+  if (CARD_PREPARED_TOOLS.has(name) && nextApprovedTool !== name) {
+    const prepared = await prepareCardTool(ctx, name, args, request);
     if ("error" in prepared) return prepared;
     ({ args, summary: request.fleetSummary } = prepared);
   }
@@ -776,8 +774,7 @@ export async function prepareToolRequest(
     name === "update_bot" ||
     name === "schedule_create" ||
     name === "schedule_update" ||
-    name === "place_call" ||
-    name === "join_slack" ||
+    CARD_PREPARED_TOOLS.has(name) ||
     isFleetApprovalTool(name)
   )
     request.effectRequest = args;

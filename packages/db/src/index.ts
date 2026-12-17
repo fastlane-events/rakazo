@@ -51,6 +51,7 @@ export * from "./history/content-export.js";
 export * from "./history/history-retention.js";
 export * from "./history/history-retrieval.js";
 export * from "./messaging/messaging.js";
+export * from "./messaging/team-chat-channels.js";
 export * from "./models/model-credentials.js";
 export * from "./models/model-roles.js";
 export * from "./models/voice-credentials.js";

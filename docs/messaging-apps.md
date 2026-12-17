@@ -73,6 +73,19 @@ that bot, in channels it is invited to and in direct messages from anyone in the
 **Remove _bot_ from Slack** takes it out again. Only the space owner can add an agent: when
 someone else asks, the bot says so and changes nothing.
 
+You can also set up channels by asking the bot in chat, instead of in a channel's **Settings**:
+
+- "Join #design" joins a public channel. A private channel needs someone in it to type
+  `/invite @name`; the bot says so.
+- "Only answer when mentioned in #design" or "listen in #design" sets **Replies to** for that
+  channel.
+- "In #design, a ✅ from Killian means approved" adds to that channel's **Instructions for this
+  room**. Ask it to clear them to start over.
+
+The member who connected the channel changes these at once, as in Settings. When anyone else asks,
+for example someone else in Slack, the bot shows a card that only that member can approve.
+The channel's bot and its automated-sender rules are still set in its **Settings**.
+
 A [routine](./routines.md) can also start from a **Slack message**.
 
 ## Telegram

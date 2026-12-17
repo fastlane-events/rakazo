@@ -28,6 +28,20 @@ export interface MessagingInstallationStore {
   getById(id: string): Promise<MessagingInstallation | null>;
   /** The signing secret of a bot's own app, by the platform's app id; null for any other app. */
   appSigningSecret?(provider: string, externalAppId: string): Promise<string | null>;
+  /** The connection a bot answers through in its space: its own app first, else the shared one. */
+  forBot?(
+    provider: string,
+    bot: { id: string; spaceId: string },
+  ): Promise<MessagingInstallation | null>;
+}
+
+/** A workspace's channels as one installation's credential sees them. */
+export interface ChatChannelDirectory {
+  /** Matches the name without "#" and case; private channels only when the app is in them. */
+  find(
+    name: string,
+  ): Promise<{ id: string; name: string; isPrivate: boolean; isMember: boolean } | null>;
+  join(channelId: string): Promise<"joined" | "needs_reconnect">;
 }
 
 /**
@@ -70,4 +84,6 @@ export interface MessagingInstallProvider extends MessagingPlatformDescriptor {
     uninstalled?: boolean;
   }>;
   surface(credential: string, signingSecret?: string): MessagingSurface;
+  /** Absent for a platform without a channel directory. */
+  channels?(credential: string): ChatChannelDirectory;
 }
