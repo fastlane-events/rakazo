@@ -1069,6 +1069,7 @@ msgstr "A weekly digest of what changed on topics you follow"
 msgid "About {kb} KB of memory no longer reaches the bot."
 msgstr "About {kb} KB of memory no longer reaches the bot."
 
+#: apps/mobile/components/ui/info-button.tsx
 #: apps/web/src/components/InfoTooltip.tsx
 msgid "About {label}"
 msgstr "About {label}"
@@ -5817,7 +5818,6 @@ msgstr "Deleted bot"
 msgid "Deleted routine \"{name}\""
 msgstr "Deleted routine \"{name}\""
 
-#: apps/mobile/components/bots/bot-deletion-progress.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
@@ -6913,15 +6913,6 @@ msgstr "Git event"
 msgid "GitHub APK"
 msgstr "GitHub APK"
 
-#. placeholder {0}: only.name
-#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
-msgid "Give {0} its own Slack user"
-msgstr "Give {0} its own Slack user"
-
-#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
-msgid "Give a bot its own Slack user"
-msgstr "Give a bot its own Slack user"
-
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
 msgid "Give a friend {weeks} weeks free"
@@ -6994,8 +6985,8 @@ msgid "Groups"
 msgstr "Groups"
 
 #: packages/i18n/src/bot-removal.ts
-msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
-msgstr "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
+msgid "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
+msgstr "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
@@ -10932,10 +10923,6 @@ msgstr "Remove skill {name}"
 msgid "Remove skills"
 msgstr "Remove skills"
 
-#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
-msgid "Remove Slack user"
-msgstr "Remove Slack user"
-
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
 msgstr "Remove the condition {condition}"
@@ -11475,10 +11462,6 @@ msgstr "Running…"
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Runs"
 msgstr "Runs"
-
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-msgid "Runs as soon as the event happens"
-msgstr "Runs as soon as the event happens"
 
 #. placeholder {0}: descriptor.displayName
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx

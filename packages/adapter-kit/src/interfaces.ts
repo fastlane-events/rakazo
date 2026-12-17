@@ -785,7 +785,24 @@ export interface VoiceProvider {
  * orchestration never sees platform wire formats. Webhook verification and
  * payload translation live behind handleWebhook, per platform.
  */
+/** Adds a bot to its chat workspace as an agent of its own, with its own name and picture. */
+export interface MessagingOwnAgents {
+  /**
+   * What adding the bot would do, for its approval card. Refuses anyone but the space owner, a
+   * workspace not connected to the space, and a bot that is already there.
+   */
+  preview(
+    spaceId: string,
+    botId: string,
+    userId: string,
+  ): Promise<{ botName: string; workspaceName: string }>;
+  /** Adds the bot, as the space owner who approved it. */
+  give(actor: { userId: string; spaceId: string }, botId: string): Promise<void>;
+}
+
 export interface MessagingSurface {
+  /** Adds bots to the workspace as agents of their own; absent where the deployment cannot. */
+  ownAgents?: MessagingOwnAgents;
   describe(): AdapterDescriptor<{ providers: string[] }>;
   /** Enabled platforms and what each supports. */
   platforms(): MessagingPlatformDescriptor[];

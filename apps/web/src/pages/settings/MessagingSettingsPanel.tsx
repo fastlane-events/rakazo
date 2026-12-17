@@ -459,20 +459,20 @@ export function MessagingSettingsPanel() {
     void act(() => rpc.messaging.installations.giveOwnApp({ botId }));
   }
 
-  /** Space owners give a bot its own Slack user: its own name and picture in the workspace. */
+  /** Space owners add a bot to Slack as its own agent: its own name and picture there. */
   function ownAppMenu(choices: { id: string; name: string }[]) {
     const [only] = choices;
     if (!only) return null;
     if (choices.length === 1)
       return (
         <DropdownMenuItem onClick={() => giveOwnApp(only.id)}>
-          <Trans>Give {only.name} its own Slack user</Trans>
+          <Trans>Add {only.name} to Slack as its own agent</Trans>
         </DropdownMenuItem>
       );
     return (
       <DropdownMenuSub>
         <DropdownMenuSubTrigger>
-          <Trans>Give a bot its own Slack user</Trans>
+          <Trans>Add an agent to Slack</Trans>
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent>
           {choices.map((bot) => (
@@ -722,7 +722,9 @@ export function MessagingSettingsPanel() {
               }
               control={rowMenu(installation.provider, installationActions(installation), {
                 label: installation.ownApp ? (
-                  <Trans>Remove Slack user</Trans>
+                  <Trans>
+                    Remove {installation.botName ?? botName(installation.botId)} from Slack
+                  </Trans>
                 ) : (
                   <Trans>Disconnect</Trans>
                 ),

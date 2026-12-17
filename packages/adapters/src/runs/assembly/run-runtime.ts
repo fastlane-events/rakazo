@@ -310,8 +310,8 @@ export function createRunRuntime(
     artifacts: ArtifactStore;
     pageRevisionRuntime: AgentRuntime;
     messaging?: MessagingSurface;
-    /** Whether a connected workspace still has its bot installed. */
-    isMessagingInstallationActive?: (installationId: string) => Promise<boolean>;
+    /** Connected workspaces: whether one still has its bot installed. */
+    messagingInstallations?: { isActive(installationId: string): Promise<boolean> };
     /** Answers the lifecycle-mail job where account mail is configured. */
     meetingCalendarSync?: (job: BackgroundJobPayloads["meeting.calendar-sync"]) => Promise<void>;
     meetingWork?: (job: BackgroundJobPayloads["meeting.work"]) => Promise<unknown>;
@@ -320,13 +320,16 @@ export function createRunRuntime(
 ) {
   const {
     messaging,
-    isMessagingInstallationActive,
+    messagingInstallations,
     lifecycleEmail,
     meetingWork,
     meetingCalendarSync,
     pageRevisionRuntime,
     ...executorDeps
   } = deps;
+  const isMessagingInstallationActive = messagingInstallations
+    ? (id: string) => messagingInstallations.isActive(id)
+    : undefined;
   const runtime = cliModelRuntime(env, deps.runtime, deps);
   const messagingDelivery = messaging
     ? new MessagingDelivery({
@@ -396,6 +399,7 @@ export function createRunRuntime(
               messaging.platforms().map((platform) => platform.provider),
               Boolean(isMessagingInstallationActive),
             ).map(messagingProviderName),
+          ownAgents: messaging.ownAgents,
         }
       : undefined,
     messagingDelivery,

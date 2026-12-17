@@ -44,6 +44,7 @@ import { feedbackTools } from "./run-tools-feedback.js";
 import { fileTools } from "./run-tools-files.js";
 import { fleetTools } from "./run-tools-fleet.js";
 import { cloudAgentTool, connectorTool, integrationTools } from "./run-tools-integrations.js";
+import { joinSlackTools } from "./run-tools-join-slack.js";
 import { memoryTools } from "./run-tools-memory.js";
 import { messagingTools } from "./run-tools-messaging.js";
 import { pageTools } from "./run-tools-pages.js";
@@ -91,6 +92,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(taskTools),
   ...Object.entries(messagingTools),
   ...Object.entries(phoneCallTools),
+  ...Object.entries(joinSlackTools),
   ...Object.entries(secretTools),
   ...Object.entries(fleetTools),
   ["user_computer_list", userComputerList],
@@ -297,6 +299,8 @@ async function dispatchTool(
   ) {
     return refuse(refusal("phone_calls_unavailable", `${name} is not available in this run.`));
   }
+  if (Object.hasOwn(joinSlackTools, name) && !ctx.tools.offered.some((tool) => tool.name === name))
+    return refuse(refusal("join_slack_unavailable", `${name} is not available in this run.`));
   if (COMPUTER_TOOL_NAMES.has(name) && ctx.computer?.available === false) {
     return refuse(refusal("computer_unavailable", computerUnavailableToolReason(name)));
   }

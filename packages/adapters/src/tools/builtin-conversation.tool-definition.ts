@@ -358,6 +358,12 @@ export const conversationTools: ConnectorTool[] = [
     },
   },
   {
+    name: "join_slack",
+    description:
+      "Join this space's Slack workspace as an agent of your own, with your name and picture, so people can message you directly and invite you to channels. Use it when someone asks you to join Slack or get your own Slack user. A space owner approves it on a card; nothing changes until then.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
     name: "remember",
     // Read lazily: the limit comes from process.env, which may be filled after import.
     get description() {

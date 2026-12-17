@@ -11,6 +11,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SlackAppManager } from "../providers/messaging/slack/slack-app-manager.js";
 import { SlackInstallProvider } from "../providers/messaging/slack/slack-install-provider.js";
+import { joinSlackTools, prepareJoinSlack } from "../runs/tools/run-tools-join-slack.js";
 import { fakeCleanupJobs } from "../secrets/secret-cleanup.test-support.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
 import { MessagingInstallations } from "./messaging-installations.js";
@@ -224,5 +225,58 @@ describePostgres("a bot's own Slack app (PostgreSQL)", () => {
     expect(calls("apps.manifest.delete")).toHaveLength(1);
     expect(await asSystem(prisma).messagingApp.count({ where: { botId: bots[0]! } })).toBe(0);
     expect(await installations.get("slack", "T-OWN")).not.toBeNull();
+  });
+
+  it("adds the bot from chat only once a space owner approved its card", async () => {
+    const bot = await asSystem(prisma).bot.findUniqueOrThrow({
+      where: { id: bots[0]! },
+      select: { id: true, spaceId: true, name: true },
+    });
+    const chat = (userId: string) =>
+      ({ deps: { messaging: { ownAgents: ownApps } }, bot, run: { userId } }) as never;
+    const ctx = chat(actors[0]!.userId);
+    const run = (request: Record<string, unknown>) =>
+      joinSlackTools.join_slack!(ctx, {
+        applied: { effect: { request } },
+        finish: async (result: unknown) => result,
+      } as never) as Promise<Record<string, unknown>>;
+
+    // The card says plainly what will happen, before anything is made.
+    const card = await prepareJoinSlack(ctx);
+    expect(card).toMatchObject({
+      args: {},
+      summary: {
+        title: `Add ${bot.name} to Slack as its own agent?`,
+        lines: expect.arrayContaining([
+          `${bot.name} will join the Example workspace Slack as its own agent, with its own name and picture.`,
+        ]),
+        onceOnly: true,
+      },
+    });
+
+    // Someone who does not own the space gets no card, only a plain answer.
+    await expect(prepareJoinSlack(chat(actors[1]!.userId))).resolves.toEqual({
+      error: "Only the space owner can add an agent to Slack, so ask them to ask me.",
+    });
+
+    // No approval, or one from someone who does not own the space: nothing is made.
+    await expect(run({})).resolves.toMatchObject({ error: expect.stringContaining("approve") });
+    await expect(run({ approvedByUserId: actors[1]!.userId })).resolves.toMatchObject({
+      error: "Only the space owner can do that",
+    });
+    expect(calls("apps.manifest.create")).toHaveLength(0);
+    expect(await asSystem(prisma).messagingApp.count({ where: { botId: bot.id } })).toBe(0);
+
+    // The owner's approval runs the whole setup, and the bot says how to invite it.
+    await expect(run({ approvedByUserId: actors[0]!.userId })).resolves.toMatchObject({
+      added: true,
+      invite: `/invite @${bot.name}`,
+    });
+    expect(calls("apps.manifest.create")).toHaveLength(1);
+    expect(calls("apps.managedInstall")).toHaveLength(1);
+    expect(await installations.get("slack", "T-OWN", "A0OWN")).toMatchObject({ botId: bot.id });
+    await expect(prepareJoinSlack(ctx)).resolves.toEqual({
+      error: `${bot.name} is already in Example workspace as its own agent`,
+    });
   });
 });

@@ -10,6 +10,7 @@ import type {
   ManagedConnectorProvider,
   MediaGenerationProvider,
   MemoryStore,
+  MessagingOwnAgents,
   NotificationProvider,
   PaidServiceProvider,
   PaymentWalletProvider,
@@ -90,6 +91,8 @@ export interface ExecutorDeps {
     hasIdentity(botId: string): Promise<boolean>;
     /** Names of the chat apps people can connect on this deployment. */
     chatApps?(): string[];
+    /** Adds a bot to Slack as its own agent; absent without a Slack manager app. */
+    ownAgents?: MessagingOwnAgents;
   };
   /** Sends what runs say to the chat apps their turns came from; absent without one. */
   messagingDelivery?: MessagingDelivery;

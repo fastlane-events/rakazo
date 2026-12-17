@@ -64,10 +64,14 @@ The bot uses its memory and notes only for your own messages: the Slack account 
 workspace or linked its DMs. It answers anyone else in the workspace, including guests and other
 apps, the way it answers a group chat.
 
-When your server operator has set it up, the space owner can give a bot a **Slack user of its
-own**, with the bot's name and picture: open the workspace's menu and choose **Give _bot_ its own
-Slack user**. That Slack user answers only as that bot, in channels it is invited to and in direct
-messages from anyone in the workspace. **Remove Slack user** removes it from Slack.
+When your server operator has set it up, a bot can join Slack **as its own agent**, with its own
+name and picture. Ask it in chat, for example "join Slack as your own agent": it shows a card
+saying what will happen, and once a space owner approves it, the agent is live and tells you how
+to invite it to a channel (`/invite @name`). If it is already there, it says so. A space owner can also do it from Settings: open the
+workspace's menu and choose **Add _bot_ to Slack as its own agent**. The agent answers only as
+that bot, in channels it is invited to and in direct messages from anyone in the workspace.
+**Remove _bot_ from Slack** takes it out again. Only the space owner can add an agent: when
+someone else asks, the bot says so and changes nothing.
 
 A [routine](./routines.md) can also start from a **Slack message**.
 

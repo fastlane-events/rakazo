@@ -78,6 +78,7 @@ export const BUILTIN_TOOL_NAMES = [
   "read_email",
   "delete_email",
   "claim_email_address",
+  "join_slack",
   "send_email",
   "save_memory",
   "recall_memory",

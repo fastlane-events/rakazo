@@ -365,7 +365,7 @@ The installation owner must retain space membership and an active bot. Workspace
 installations require a workspace-level bot token without Slack token rotation;
 Enterprise Grid org-wide installs and rotating tokens are rejected explicitly.
 
-#### A Slack user of its own for each bot
+#### Each bot as its own Slack agent
 
 By default every bot answers in Slack as your one Slack app, under its name and icon. With a
 Slack manager app, the space owner can give a bot a Slack app of its own instead, so it shows
@@ -380,8 +380,11 @@ clicks through Slack's OAuth.
 3. Connect the workspace to the space through the usual Slack app first. Rakazo only makes apps
    in the manager's workspace, and only for a space that workspace is connected to.
 
-Then the space owner opens **Settings → Messaging**, the workspace's menu, and chooses **Give
-_bot_ its own Slack user**. Rakazo creates the app from a manifest (the scopes listed above,
+Then the space owner can ask a bot in chat to join Slack as its own agent. The bot calls
+`join_slack`, which shows an approval card whatever the space's approval setting; the setup runs
+once the space owner approves it, as that owner. For anyone else the tool says only the space
+owner can do it and changes nothing, and an approval from anyone but a space owner is refused. A space owner can also choose **Add _bot_ to
+Slack as its own agent** from the workspace's menu in **Settings → Messaging**. Rakazo creates the app from a manifest (the scopes listed above,
 the same redirect URL), saves its signing secret, subscribes it to the same events at
 `/api/v1/messaging/webhook/slack?app=<app id>` on the public inbound origin (`INGRESS_PUBLIC_URL`
 when set, else `API_URL`), installs it, and sets the bot's picture as its icon. Choosing it again
@@ -390,7 +393,7 @@ the signing secret by the app the event names (`api_app_id`) and verifies before
 anything.
 
 A bot's own app answers only as that bot, in channels and in direct messages from anyone in the
-workspace. **Remove Slack user**, or deleting the bot, deletes the app in Slack too. Its client
+workspace. **Remove _bot_ from Slack**, or deleting the bot, deletes the app in Slack too. Its client
 and signing secrets are sealed with `ENCRYPTION_KEY`. Managed apps may not request the
 manager's own scopes; Slack may also cap how many apps one manager makes.
 

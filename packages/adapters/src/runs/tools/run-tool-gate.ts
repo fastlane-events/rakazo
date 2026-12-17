@@ -440,7 +440,9 @@ export async function gateToolCall(
     ? await userComputerGate(ctx, approvalResolved.decision === "deny", name, args, mode)
     : planActionGate({
         resolved: approvalResolved,
-        mode,
+        // A space owner's card is the only consent for adding an agent to a workspace, so even a
+        // space that never asks shows it.
+        mode: name === "join_slack" ? "ask" : mode,
         mandatory: mandatoryInAnyRun,
         steerable:
           mode === "never" &&

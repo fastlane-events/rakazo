@@ -1063,6 +1063,7 @@ msgstr "สรุปรายสัปดาห์ของสิ่งที่
 msgid "About {kb} KB of memory no longer reaches the bot."
 msgstr "ความจำประมาณ {kb} KB ไม่ถึงบอทอีกต่อไปแล้ว"
 
+#: apps/mobile/components/ui/info-button.tsx
 #: apps/web/src/components/InfoTooltip.tsx
 msgid "About {label}"
 msgstr "เกี่ยวกับ {label}"
@@ -5811,7 +5812,6 @@ msgstr "บอทที่ถูกลบ"
 msgid "Deleted routine \"{name}\""
 msgstr "ลบรูทีน “{name}” แล้ว"
 
-#: apps/mobile/components/bots/bot-deletion-progress.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
@@ -6907,15 +6907,6 @@ msgstr "อีเวนต์ Git"
 msgid "GitHub APK"
 msgstr "GitHub APK"
 
-#. placeholder {0}: only.name
-#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
-msgid "Give {0} its own Slack user"
-msgstr ""
-
-#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
-msgid "Give a bot its own Slack user"
-msgstr ""
-
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
 msgid "Give a friend {weeks} weeks free"
@@ -6988,8 +6979,8 @@ msgid "Groups"
 msgstr "กลุ่ม"
 
 #: packages/i18n/src/bot-removal.ts
-msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
-msgstr ""
+msgid "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
+msgstr "กลุ่มที่เหลือบอทไม่ถึง 2 ตัวจะถูกลบไปด้วย รวมถึงข้อความ ไฟล์ และหน้าของกลุ่มนั้น"
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
@@ -10926,10 +10917,6 @@ msgstr "นำสกิล {name} ออก"
 msgid "Remove skills"
 msgstr "นำสกิลออก"
 
-#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
-msgid "Remove Slack user"
-msgstr ""
-
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
 msgstr "นำเงื่อนไข {condition} ออก"
@@ -11469,10 +11456,6 @@ msgstr "กำลังรัน…"
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Runs"
 msgstr "การรัน"
-
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-msgid "Runs as soon as the event happens"
-msgstr ""
 
 #. placeholder {0}: descriptor.displayName
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx

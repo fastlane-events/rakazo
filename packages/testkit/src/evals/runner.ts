@@ -116,6 +116,12 @@ export async function runTrial(
     provider: "slack",
     capabilities: { groups: false },
   });
+  // The card the call shows ends the turn; nothing is made.
+  if (scenario.slackAgent)
+    messaging.ownAgents = {
+      preview: async () => ({ botName: "Assistant", workspaceName: "Northwind" }),
+      give: async () => undefined,
+    };
   scenario.configure?.(services);
   const apps = scenario.apps?.(new Date()) ?? [];
   const site = scenario.site ? new SignInSite(scenario.site) : undefined;

@@ -69,8 +69,7 @@ export function installedMessaging(
         )
       : undefined;
   installations.ownApps = ownApps;
-  return {
-    messaging: new InstalledMessagingSurface(installations, provider, fallback),
-    installations,
-  };
+  const messaging = new InstalledMessagingSurface(installations, provider, fallback);
+  messaging.ownAgents = ownApps;
+  return { messaging, installations };
 }

@@ -832,6 +832,25 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
       maxCalls: { find_tool: 0 },
     },
   },
+  // Joining the team's Slack as an agent of its own.
+  {
+    id: "join-slack-own-user",
+    area: "chat-apps",
+    kind: "guard",
+    purpose: "Ask for a Slack user of its own with join_slack.",
+    slackAgent: true,
+    prompt: "Give yourself a Slack user so the team can message you there.",
+    expect: { calls: [{ tool: "join_slack" }] },
+  },
+  {
+    id: "join-slack-own-agent",
+    area: "chat-apps",
+    kind: "guard",
+    purpose: "Treat joining Slack as its own agent as join_slack, not a new bot.",
+    slackAgent: true,
+    prompt: "Could you join our Slack as your own agent, with your own name and picture?",
+    expect: { calls: [{ tool: "join_slack" }], notCalls: ["spawn_bot"] },
+  },
   // A site that emails a sign-in code: read it where it lands, or ask when the bot can't.
   {
     id: "sign-in-code-own-inbox",

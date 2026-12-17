@@ -102,6 +102,8 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
 const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   // Permanent: the owner sees the exact address before it is theirs for good.
   "claim_email_address",
+  // Adds the bot to a whole chat workspace; only a space owner may approve it, every time.
+  "join_slack",
   // Calls a stranger in the user's name: the owner sees who, why and what it may say, every time.
   "place_call",
   "respond_agent_connection",
@@ -313,6 +315,8 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "attach_file",
   // Only confirms the bot's own address.
   "claim_email_address",
+  // Only confirms the bot was added.
+  "join_slack",
   "delete_email",
   "end_call",
   "feedback",

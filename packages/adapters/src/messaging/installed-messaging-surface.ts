@@ -5,6 +5,7 @@ import type {
   MessagingInstallation,
   MessagingInstallationStore,
   MessagingInstallProvider,
+  MessagingOwnAgents,
   MessagingSendRequest,
   MessagingSurface,
 } from "@rakazo/adapter-kit";
@@ -25,6 +26,7 @@ const MAX_CACHED_SURFACES = 128;
 
 /** Independent Chat SDK instances isolate workspace tokens, caches and dedupe state. */
 export class InstalledMessagingSurface implements MessagingSurface {
+  ownAgents?: MessagingOwnAgents;
   private readonly surfaces = new Map<string, CachedSurface>();
   private sink: ((event: MessagingInboundEvent) => Promise<void>) | undefined;
   constructor(

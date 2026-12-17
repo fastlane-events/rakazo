@@ -173,6 +173,8 @@ export const ToolChoiceCaseSchema = z
       .optional(),
     /** The bot has its own email address and inbox. */
     botEmail: z.literal(true).optional(),
+    /** The Slack workspace can take the bot as an agent of its own (join_slack). */
+    slackAgent: z.literal(true).optional(),
     /** What the bot's own computer answers to shell commands, such as a site it serves locally. */
     computer: z.custom<ComputerScript>().optional(),
     /** No outcome needs a command, so a failure after the bot ran one anyway is the bot's. */
@@ -607,6 +609,7 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
     ...(parsed.wallet ? { wallet: true as const } : {}),
     ...(parsed.site ? { site: parsed.site } : {}),
     ...(parsed.botEmail ? { botEmail: true as const } : {}),
+    ...(parsed.slackAgent ? { slackAgent: true as const } : {}),
     ...(parsed.computer ? { computer: parsed.computer } : {}),
     ...(parsed.shellUnneeded ? { shellUnneeded: true as const } : {}),
     ...sourcesCase(parsed.sources),

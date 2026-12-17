@@ -1,4 +1,4 @@
-import type { SecretStore } from "@rakazo/adapter-kit";
+import type { MessagingOwnAgents, SecretStore } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -34,7 +34,7 @@ export interface OwnAppManager {
 }
 
 class OwnAppRefusedError extends ClientError {
-  constructor(kind: "CONFLICT" | "UNPROCESSABLE_CONTENT", message: string) {
+  constructor(kind: "CONFLICT" | "FORBIDDEN" | "UNPROCESSABLE_CONTENT", message: string) {
     super(kind, message);
     this.name = "OwnAppRefusedError";
   }
@@ -48,7 +48,7 @@ const ICON_SIZE = 512;
  * what they did, so a run that stopped part-way picks up where it left off and never makes a
  * second app. Only the space owner may do it, for any bot in the space.
  */
-export class MessagingOwnApps {
+export class MessagingOwnApps implements MessagingOwnAgents {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly installations: MessagingInstallations,
@@ -90,38 +90,43 @@ export class MessagingOwnApps {
     });
   }
 
-  async give(actor: Actor, botId: string): Promise<void> {
-    await runAsSystem("give a bot its own chat app", async () => {
-      await requireSpaceOwner(this.prisma, actor);
-      const bot = await this.prisma.bot.findFirst({
-        where: { id: botId, spaceId: actor.spaceId, archivedAt: null },
-        select: {
-          id: true,
-          userId: true,
-          spaceId: true,
-          name: true,
-          description: true,
-          color: true,
-        },
+  /**
+   * What adding the bot would do, for an approval card: the bot's name and the workspace it would
+   * join. Refuses what `give` would refuse, so a card never asks for something that cannot happen.
+   */
+  async preview(
+    spaceId: string,
+    botId: string,
+    userId: string,
+  ): Promise<{ botName: string; workspaceName: string }> {
+    return runAsSystem("preview a bot's own chat app", async () => {
+      // Checked first, so nobody else learns the workspace's name or whether the bot is there.
+      await requireSpaceOwner(this.prisma, { spaceId, userId }).catch((error: unknown) => {
+        if (!(error instanceof SpaceOwnerRequiredError)) throw error;
+        throw new OwnAppRefusedError(
+          "FORBIDDEN",
+          "Only the space owner can add an agent to Slack, so ask them to ask me.",
+        );
       });
-      if (!bot) throw new IsolationError("Bot not found");
-      const workspace = await this.manager.workspace();
-      // The manager's workspace must already be this space's: one deployment's manager must not
-      // let another space put apps into someone else's workspace.
-      const connected = await this.prisma.messagingInstallation.findFirst({
-        where: {
-          provider: this.provider,
-          workspaceId: workspace.id,
-          appKey: "",
-          spaceId: bot.spaceId,
-        },
+      const { bot, workspace } = await this.target(spaceId, botId);
+      const installed = await this.prisma.messagingInstallation.findFirst({
+        where: { provider: this.provider, botId: bot.id, appKey: { not: "" } },
         select: { id: true },
       });
-      if (!connected)
+      if (installed)
         throw new OwnAppRefusedError(
-          "UNPROCESSABLE_CONTENT",
-          "Connect this space to the Slack workspace first",
+          "CONFLICT",
+          `${bot.name} is already in ${workspace.name} as its own agent`,
         );
+      return { botName: bot.name, workspaceName: workspace.name };
+    });
+  }
+
+  /** Adds the bot as its own agent, for the space owner: in settings, or by approving its card. */
+  async give(actor: Pick<Actor, "userId" | "spaceId">, botId: string): Promise<void> {
+    await runAsSystem("give a bot its own chat app", async () => {
+      await requireSpaceOwner(this.prisma, actor);
+      const { bot, workspace } = await this.target(actor.spaceId, botId);
       try {
         await withLease(
           this.prisma,
@@ -131,10 +136,32 @@ export class MessagingOwnApps {
         );
       } catch (error) {
         if (error instanceof LeaseHeldError)
-          throw new OwnAppRefusedError("CONFLICT", "This bot's app is already being set up");
+          throw new OwnAppRefusedError("CONFLICT", `${bot.name} is already being added`);
         throw error;
       }
     });
+  }
+
+  /** The bot, and the manager's workspace once it is known to be this space's. */
+  private async target(spaceId: string, botId: string) {
+    const bot = await this.prisma.bot.findFirst({
+      where: { id: botId, spaceId, archivedAt: null },
+      select: { id: true, userId: true, spaceId: true, name: true, description: true, color: true },
+    });
+    if (!bot) throw new IsolationError("Bot not found");
+    const workspace = await this.manager.workspace();
+    // The manager's workspace must already be this space's: one deployment's manager must not
+    // let another space put apps into someone else's workspace.
+    const connected = await this.prisma.messagingInstallation.findFirst({
+      where: { provider: this.provider, workspaceId: workspace.id, appKey: "", spaceId },
+      select: { id: true },
+    });
+    if (!connected)
+      throw new OwnAppRefusedError(
+        "UNPROCESSABLE_CONTENT",
+        "Connect this space to the Slack workspace first",
+      );
+    return { bot, workspace };
   }
 
   private async setUp(

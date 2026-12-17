@@ -4,6 +4,7 @@ import type {
   MessagingCapabilities,
   MessagingInboundEvent,
   MessagingInboundMessage,
+  MessagingOwnAgents,
   MessagingPlatformDescriptor,
   MessagingSendRequest,
   MessagingSendResult,
@@ -46,6 +47,8 @@ export interface MessagingTeamChatEmulatorOptions {
  * outbound sends without a live Slack network.
  */
 export class MessagingTeamChatEmulator implements MessagingSurface {
+  /** Set by a test or eval that lets bots join the workspace as agents of their own. */
+  ownAgents?: MessagingOwnAgents;
   readonly provider: string;
   readonly sent: TeamChatEmulatorSentPost[] = [];
   private readonly capabilities: MessagingCapabilities;

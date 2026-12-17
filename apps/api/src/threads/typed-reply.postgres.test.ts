@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Actor, MessageBlock, OutgoingDraft } from "@rakazo/contracts";
 import { outgoingDraftAnswer } from "@rakazo/contracts";
+import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import {
   answerRunInput,
@@ -14,6 +15,7 @@ import {
   runAsSystem,
   runAsTenant,
   SpaceDeletionInProgressError,
+  SpaceOwnerRequiredError,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ThreadTarget } from "./thread-target.js";
@@ -970,6 +972,69 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       });
     },
   );
+
+  it("lets only a space owner approve adding the bot to Slack, and records who did", async () => {
+    const effectId = randomUUID();
+    const fixture = await waitingCard({
+      kind: "ask",
+      text: "Add Alpha to Slack as its own agent?",
+      status: "pending",
+      approvalEffectId: effectId,
+      actions: [
+        { id: "allow", label: "Add to Slack" },
+        { id: "deny", label: "Deny" },
+      ],
+    });
+    await system.externalEffect.create({
+      data: {
+        id: effectId,
+        spaceId: actor.spaceId,
+        runId: fixture.run.id,
+        idempotencyKey: approvalEffectKey(fixture.run.id, "join_slack", {}),
+        kind: "join_slack",
+        status: "intended",
+        request: {},
+      },
+    });
+    const membership = { spaceId: actor.spaceId, userId: actor.userId };
+    const { role } = await system.spaceMember.findFirstOrThrow({ where: membership });
+    const approve = () =>
+      runAsTenant(actor, () =>
+        answerRunInput(prisma, {
+          spaceId: actor.spaceId,
+          threadId,
+          runId: fixture.run.id,
+          messageId: fixture.message.id,
+          answeredByUserId: actor.userId,
+          answer: "allow",
+        }),
+      );
+
+    // A member who is not the space owner cannot approve it, and nothing moves.
+    await system.spaceMember.updateMany({ where: membership, data: { role: "member" } });
+    await expect(approve()).rejects.toBeInstanceOf(SpaceOwnerRequiredError);
+    await expect(
+      system.externalEffect.findUniqueOrThrow({ where: { id: effectId } }),
+    ).resolves.toMatchObject({ status: "intended", request: {} });
+    await expect(
+      system.run.findUniqueOrThrow({ where: { id: fixture.run.id } }),
+    ).resolves.toMatchObject({ status: "waiting_input" });
+
+    // The owner's approval resumes the run, with their id on the request it replays.
+    await system.spaceMember.updateMany({ where: membership, data: { role } });
+    await expect(approve()).resolves.toBe(true);
+    const approved = { approvedByUserId: actor.userId };
+    await expect(
+      system.externalEffect.findUniqueOrThrow({ where: { id: effectId } }),
+    ).resolves.toMatchObject({
+      status: "approved",
+      request: approved,
+      idempotencyKey: approvalEffectKey(fixture.run.id, "join_slack", approved),
+    });
+    await expect(
+      system.run.findUniqueOrThrow({ where: { id: fixture.run.id } }),
+    ).resolves.toMatchObject({ status: "queued" });
+  });
 
   it.each(["secret", "login", "approval"] as const)(
     "leaves a %s card and its run pending",

@@ -322,6 +322,8 @@ async function teamChatRun(input: {
       findUnique: vi.fn(async () => ({
         provider: "slack",
         workspaceId: "T1",
+        // Keyed under the installation the channel came through.
+        externalKey: "install-1:C1",
         userId: run.userId,
         botId: run.botId,
       })),
@@ -346,8 +348,8 @@ async function teamChatRun(input: {
       ),
     },
     messagingInstallation: {
-      findUnique: vi.fn(async () =>
-        input.ownerAddress === undefined
+      findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
+        input.ownerAddress === undefined || where.id !== "install-1"
           ? null
           : { ownerAddress: input.ownerAddress, userId: run.userId, botId: run.botId },
       ),

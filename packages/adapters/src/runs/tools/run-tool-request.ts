@@ -79,6 +79,7 @@ import {
 import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
 import { BUILTIN_AGENT_TOOL_NAMES, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
+import { prepareJoinSlack } from "./run-tools-join-slack.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
 import { preparePlaceCall } from "./run-tools-phone-calls.js";
 import { scheduleCreateRefusal, scheduleUpdatePreview } from "./run-tools-tasks.js";
@@ -613,8 +614,9 @@ export async function prepareToolRequest(
       }
     }
   }
-  if (name === "place_call" && nextApprovedTool !== name) {
-    const prepared = await preparePlaceCall(ctx, args);
+  if ((name === "place_call" || name === "join_slack") && nextApprovedTool !== name) {
+    const prepared =
+      name === "place_call" ? await preparePlaceCall(ctx, args) : await prepareJoinSlack(ctx);
     if ("error" in prepared) return prepared;
     ({ args, summary: request.fleetSummary } = prepared);
   }
@@ -775,6 +777,7 @@ export async function prepareToolRequest(
     name === "schedule_create" ||
     name === "schedule_update" ||
     name === "place_call" ||
+    name === "join_slack" ||
     isFleetApprovalTool(name)
   )
     request.effectRequest = args;
