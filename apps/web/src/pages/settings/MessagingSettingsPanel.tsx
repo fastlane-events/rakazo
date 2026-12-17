@@ -423,11 +423,16 @@ export function MessagingSettingsPanel() {
     );
   }
 
-  /** A workspace's actions: link the user's DMs, or move it to another bot in its Space. */
+  /**
+   * A workspace's actions: link the user's DMs, move it to another bot in its Space, or give a bot
+   * a Slack user of its own. A bot's own app answers only as that bot, so it has none.
+   */
   function installationActions(installation: MessagingInstallationSummary) {
+    if (installation.ownApp) return null;
     const linkDms = status?.providers.includes(installation.provider);
     const choices = installation.bots ?? [];
-    if (!linkDms && choices.length < 2) return null;
+    const ownAppChoices = (installationStatus.ownAppBots ?? []).filter((bot) => !bot.ownApp);
+    if (!linkDms && choices.length < 2 && ownAppChoices.length === 0) return null;
     return (
       <>
         {linkDms ? (
@@ -445,7 +450,38 @@ export function MessagingSettingsPanel() {
           </DropdownMenuItem>
         ) : null}
         {choices.length > 1 ? changeBotMenu(installation, choices) : null}
+        {ownAppMenu(ownAppChoices)}
       </>
+    );
+  }
+
+  function giveOwnApp(botId: string) {
+    void act(() => rpc.messaging.installations.giveOwnApp({ botId }));
+  }
+
+  /** Space owners give a bot its own Slack user: its own name and picture in the workspace. */
+  function ownAppMenu(choices: { id: string; name: string }[]) {
+    const [only] = choices;
+    if (!only) return null;
+    if (choices.length === 1)
+      return (
+        <DropdownMenuItem onClick={() => giveOwnApp(only.id)}>
+          <Trans>Give {only.name} its own Slack user</Trans>
+        </DropdownMenuItem>
+      );
+    return (
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger>
+          <Trans>Give a bot its own Slack user</Trans>
+        </DropdownMenuSubTrigger>
+        <DropdownMenuSubContent>
+          {choices.map((bot) => (
+            <DropdownMenuItem key={bot.id} onClick={() => giveOwnApp(bot.id)}>
+              {bot.name}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuSubContent>
+      </DropdownMenuSub>
     );
   }
 
@@ -685,7 +721,11 @@ export function MessagingSettingsPanel() {
                 />
               }
               control={rowMenu(installation.provider, installationActions(installation), {
-                label: <Trans>Disconnect</Trans>,
+                label: installation.ownApp ? (
+                  <Trans>Remove Slack user</Trans>
+                ) : (
+                  <Trans>Disconnect</Trans>
+                ),
                 run: () => rpc.messaging.installations.remove({ id: installation.id }),
               })}
             >

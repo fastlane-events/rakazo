@@ -1,0 +1,263 @@
+import type { SecretStore } from "@rakazo/adapter-kit";
+import type { Actor } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
+import {
+  IsolationError,
+  LeaseHeldError,
+  requireSpaceOwner,
+  runAsSystem,
+  SpaceOwnerRequiredError,
+  withLease,
+} from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import type { MessagingInstallations } from "./messaging-installations.js";
+
+export type OwnAppProfile = { name: string; description: string };
+
+/** A platform that makes chat apps of their own for bots, through a deployment manager app. */
+export interface OwnAppManager {
+  readonly provider: string;
+  /** The one workspace the manager credential makes apps in. */
+  workspace(): Promise<{ id: string; name: string }>;
+  create(profile: OwnAppProfile): Promise<{
+    appId: string;
+    clientId: string;
+    clientSecret: string;
+    signingSecret: string;
+  }>;
+  /** Subscribes the app to events, once its signing secret is saved to answer the URL check. */
+  enableEvents(appId: string, profile: OwnAppProfile): Promise<void>;
+  install(appId: string): Promise<{ workspaceId: string; credential: string }>;
+  setIcon(appId: string, image: Blob): Promise<void>;
+  remove(appId: string): Promise<void>;
+}
+
+class OwnAppRefusedError extends ClientError {
+  constructor(kind: "CONFLICT" | "UNPROCESSABLE_CONTENT", message: string) {
+    super(kind, message);
+    this.name = "OwnAppRefusedError";
+  }
+}
+
+const SETUP_LEASE_MS = 2 * 60_000;
+const ICON_SIZE = 512;
+
+/**
+ * Gives a bot a chat app of its own: made, subscribed and installed in steps that each record
+ * what they did, so a run that stopped part-way picks up where it left off and never makes a
+ * second app. Only the space owner may do it, for any bot in the space.
+ */
+export class MessagingOwnApps {
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly installations: MessagingInstallations,
+    private readonly manager: OwnAppManager,
+    /** Seals the app's own secrets with the deployment key. */
+    private readonly seal: SecretStore,
+  ) {}
+
+  get provider() {
+    return this.manager.provider;
+  }
+
+  /** The space's bots, each with whether it has its own app; empty for anyone but its owner. */
+  async bots(actor: Actor): Promise<Array<{ id: string; name: string; ownApp: boolean }>> {
+    return runAsSystem("list bots for own chat apps", async () => {
+      const owner = await requireSpaceOwner(this.prisma, actor).then(
+        () => true,
+        (error: unknown) => {
+          // Only the owner may give a bot its own app, so the others get no choices.
+          if (error instanceof SpaceOwnerRequiredError) return false;
+          throw error;
+        },
+      );
+      if (!owner) return [];
+      const bots = await this.prisma.bot.findMany({
+        where: { spaceId: actor.spaceId, archivedAt: null },
+        select: { id: true, name: true },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+      });
+      const installed = new Set(
+        (
+          await this.prisma.messagingInstallation.findMany({
+            where: { provider: this.provider, spaceId: actor.spaceId, appKey: { not: "" } },
+            select: { botId: true },
+          })
+        ).map((row) => row.botId),
+      );
+      return bots.map((bot) => ({ id: bot.id, name: bot.name, ownApp: installed.has(bot.id) }));
+    });
+  }
+
+  async give(actor: Actor, botId: string): Promise<void> {
+    await runAsSystem("give a bot its own chat app", async () => {
+      await requireSpaceOwner(this.prisma, actor);
+      const bot = await this.prisma.bot.findFirst({
+        where: { id: botId, spaceId: actor.spaceId, archivedAt: null },
+        select: {
+          id: true,
+          userId: true,
+          spaceId: true,
+          name: true,
+          description: true,
+          color: true,
+        },
+      });
+      if (!bot) throw new IsolationError("Bot not found");
+      const workspace = await this.manager.workspace();
+      // The manager's workspace must already be this space's: one deployment's manager must not
+      // let another space put apps into someone else's workspace.
+      const connected = await this.prisma.messagingInstallation.findFirst({
+        where: {
+          provider: this.provider,
+          workspaceId: workspace.id,
+          appKey: "",
+          spaceId: bot.spaceId,
+        },
+        select: { id: true },
+      });
+      if (!connected)
+        throw new OwnAppRefusedError(
+          "UNPROCESSABLE_CONTENT",
+          "Connect this space to the Slack workspace first",
+        );
+      try {
+        await withLease(
+          this.prisma,
+          `messaging-own-app:${this.provider}:${bot.id}`,
+          { ttlMs: SETUP_LEASE_MS },
+          () => this.setUp(bot, workspace),
+        );
+      } catch (error) {
+        if (error instanceof LeaseHeldError)
+          throw new OwnAppRefusedError("CONFLICT", "This bot's app is already being set up");
+        throw error;
+      }
+    });
+  }
+
+  private async setUp(
+    bot: {
+      id: string;
+      userId: string;
+      spaceId: string;
+      name: string;
+      description: string;
+      color: string;
+    },
+    workspace: { id: string; name: string },
+  ) {
+    const profile = { name: bot.name, description: bot.description };
+    const key = { provider_botId: { provider: this.provider, botId: bot.id } };
+    let app = await this.prisma.messagingApp.upsert({
+      where: key,
+      create: { provider: this.provider, botId: bot.id, spaceId: bot.spaceId, userId: bot.userId },
+      update: {},
+    });
+    if (!app.externalAppId) {
+      const made = await this.manager.create(profile);
+      const sealed = await this.seal.put(
+        JSON.stringify({ clientSecret: made.clientSecret, signingSecret: made.signingSecret }),
+        context(app.id, bot),
+        { recordId: appRecordId(app.id) },
+      );
+      app = await this.prisma.messagingApp.update({
+        where: { id: app.id },
+        data: {
+          externalAppId: made.appId,
+          clientId: made.clientId,
+          secretsCiphertext: sealed.ciphertext,
+        },
+      });
+    }
+    const appId = app.externalAppId!;
+    if (!app.eventsConfiguredAt) {
+      await this.manager.enableEvents(appId, profile);
+      app = await this.prisma.messagingApp.update({
+        where: { id: app.id },
+        data: { eventsConfiguredAt: new Date() },
+      });
+    }
+    const installed = await this.prisma.messagingInstallation.findUnique({
+      where: {
+        provider_workspaceId_appKey: {
+          provider: this.provider,
+          workspaceId: workspace.id,
+          appKey: appId,
+        },
+      },
+      select: { id: true },
+    });
+    if (!installed) {
+      const install = await this.manager.install(appId);
+      if (install.workspaceId !== workspace.id)
+        throw new Error("App installed in another workspace");
+      await this.installations.installOwnApp({
+        appKey: appId,
+        workspaceId: workspace.id,
+        workspaceName: workspace.name,
+        credential: install.credential,
+        bot,
+      });
+    }
+    if (!app.iconSetAt) {
+      // The picture is a nicety: the app works without it, and a later run tries again.
+      const set = await bestEffort(
+        "set own chat app icon",
+        iconFrom(bot.color).then(async (image) => {
+          if (!image) return false;
+          await this.manager.setIcon(appId, image);
+          return true;
+        }),
+      );
+      if (set)
+        await this.prisma.messagingApp.update({
+          where: { id: app.id },
+          data: { iconSetAt: new Date() },
+        });
+    }
+  }
+
+  /** The bot's app goes from the platform too, which uninstalls it there. */
+  async removeForBot(botId: string): Promise<void> {
+    await runAsSystem("remove a bot's own chat app", async () => {
+      const app = await this.prisma.messagingApp.findUnique({
+        where: { provider_botId: { provider: this.provider, botId } },
+      });
+      if (!app) return;
+      if (app.externalAppId) {
+        await this.installations.removeApp(app.externalAppId);
+        await bestEffort("delete own chat app", this.manager.remove(app.externalAppId));
+      }
+      await this.prisma.messagingApp.deleteMany({ where: { id: app.id } });
+    });
+  }
+}
+
+export function appRecordId(appRowId: string): string {
+  return `messaging-app:${appRowId}`;
+}
+
+function context(id: string, bot: { spaceId: string; userId: string }) {
+  return {
+    operationId: id,
+    traceId: id,
+    spaceId: bot.spaceId,
+    userId: bot.userId,
+    signal: AbortSignal.timeout(10_000),
+  };
+}
+
+/** A picture avatar as the square PNG Slack takes (512 to 2000 pixels); a colour has none. */
+async function iconFrom(avatar: string): Promise<Blob | null> {
+  const match = /^data:image\/[\w+.-]+;base64,(.+)$/.exec(avatar);
+  if (!match) return null;
+  // sharp is a native addon; load it only when an image is processed.
+  const { default: sharp } = await import("sharp");
+  const png = await sharp(Buffer.from(match[1]!, "base64"))
+    .resize(ICON_SIZE, ICON_SIZE, { fit: "cover" })
+    .png()
+    .toBuffer();
+  return new Blob([new Uint8Array(png)], { type: "image/png" });
+}

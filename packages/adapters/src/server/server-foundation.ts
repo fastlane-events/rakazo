@@ -199,7 +199,13 @@ export function configuredMessaging(input: {
   prisma: PrismaClient;
   secrets: SecretStore;
   jobs: JobPublisher;
-  env: MessagingEnvironmentValues & { slackClientId?: string; slackClientSecret?: string };
+  env: MessagingEnvironmentValues & {
+    slackClientId?: string;
+    slackClientSecret?: string;
+    slackManagerUserToken?: string;
+    /** Seals bots' own chat apps' secrets; without it bots cannot get one. */
+    encryptionKey?: string;
+  };
   deploymentModelConfigured: boolean;
   openSignup: boolean;
   pollInboundMessages: boolean;

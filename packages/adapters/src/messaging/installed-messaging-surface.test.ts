@@ -43,20 +43,23 @@ function fixture(fallback?: MessagingSurface) {
         userId: `user-${id}`,
         botId: `bot-${id}`,
         credential: `token-${id}`,
+        appKey: "",
       },
     ]),
   );
   const store: MessagingInstallationStore = {
     get: vi.fn(
-      async (provider, workspaceId) =>
+      async (provider, workspaceId, appKey = "") =>
         [...installations.values()].find(
-          (row) => row.provider === provider && row.workspaceId === workspaceId,
+          (row) =>
+            row.provider === provider && row.workspaceId === workspaceId && row.appKey === appKey,
         ) ?? null,
     ),
     getById: vi.fn(async (id) => installations.get(id) ?? null),
-    removeWorkspace: vi.fn(async (provider, workspaceId) => {
+    removeWorkspace: vi.fn(async (provider, workspaceId, appKey = "") => {
       for (const [id, row] of installations)
-        if (row.provider === provider && row.workspaceId === workspaceId) installations.delete(id);
+        if (row.provider === provider && row.workspaceId === workspaceId && row.appKey === appKey)
+          installations.delete(id);
     }),
   };
   const sends = vi.fn(async (_credential: string, request: unknown) => ({
@@ -98,10 +101,15 @@ function fixture(fallback?: MessagingSurface) {
     surface: surfaces,
     authorizeUrl: (state) => state,
     exchange: vi.fn(),
-    parseWebhook: async (request) => ({
-      request,
-      workspaceId: new URL(request.url).searchParams.get("team") ?? undefined,
-    }),
+    parseWebhook: async (request) => {
+      const query = new URL(request.url).searchParams;
+      return {
+        request,
+        workspaceId: query.get("team") ?? undefined,
+        appKey: query.get("app") ?? "",
+        uninstalled: query.has("uninstalled"),
+      };
+    },
   };
   return {
     messaging: new InstalledMessagingSurface(store, provider, fallback),
@@ -113,8 +121,11 @@ function fixture(fallback?: MessagingSurface) {
     receipts,
   };
 }
-const webhook = (team = "Ta") =>
-  new Request(`https://app.example.test/webhook?team=${team}`, { method: "POST", body: "{}" });
+const webhook = (team = "Ta", extra = "") =>
+  new Request(`https://app.example.test/webhook?team=${team}${extra}`, {
+    method: "POST",
+    body: "{}",
+  });
 
 describe("installed messaging isolation", () => {
   it.each([false, true])(
@@ -161,6 +172,33 @@ describe("installed messaging isolation", () => {
         installationBotId: "bot-b",
       },
     ]);
+  });
+
+  it("routes a bot's own app beside the deployment's app in one workspace", async () => {
+    const f = fixture();
+    f.installations.set("own", {
+      ...f.installations.get("a")!,
+      id: "own",
+      botId: "bot-own",
+      appKey: "A0OWN",
+      credential: "token-own",
+      signingSecret: "own-signing-secret",
+    });
+    const events: MessagingInboundEvent[] = [];
+    f.messaging.onInbound(async (event) => {
+      events.push(event);
+    });
+    await f.messaging.handleWebhook("slack", webhook("Ta", "&app=A0OWN"));
+    await f.messaging.handleWebhook("slack", webhook("Ta"));
+    expect(events).toMatchObject([
+      { threadId: "slack~own:C1:1.001", installationBotId: "bot-own", installationOwnApp: true },
+      { threadId: "slack~a:C1:1.001", installationBotId: "bot-a" },
+    ]);
+    expect(events[1]).not.toHaveProperty("installationOwnApp");
+    expect(f.surfaces).toHaveBeenCalledWith("token-own", "own-signing-secret");
+    // Uninstalling the bot's own app leaves the deployment's app in the workspace.
+    await f.messaging.handleWebhook("slack", webhook("Ta", "&app=A0OWN&uninstalled"));
+    expect([...f.installations.keys()]).toEqual(["a", "b"]);
   });
 
   it("sends a workspace's messages to the bot it was moved to", async () => {
@@ -280,6 +318,7 @@ it("keeps a new installation separate from retained channel history", async () =
     userId: "user-new",
     botId: "bot-new",
     credential: "new-token",
+    appKey: "",
   });
   await f.messaging.handleWebhook("slack", webhook());
   expect(events).toMatchObject([

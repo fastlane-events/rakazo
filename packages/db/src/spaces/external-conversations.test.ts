@@ -157,7 +157,12 @@ describe("createExternalConversationRepos", () => {
         findFirst: vi.fn(async () => ({ ...room, externalKey })),
         updateMany,
       },
-      messagingInstallation: { findFirst: vi.fn(async () => ({ id: "inst-1" })) },
+      // Only the deployment's app installation "inst-1" holds this workspace for the member.
+      messagingInstallation: {
+        findFirst: vi.fn(async ({ where }: { where: { id: string; appKey: string } }) =>
+          where.id === "inst-1" && where.appKey === "" ? { id: "inst-1" } : null,
+        ),
+      },
       bot: { findMany: vi.fn(async () => bots) },
     });
     const own = createExternalConversationRepos(prisma("inst-1:C1") as never);

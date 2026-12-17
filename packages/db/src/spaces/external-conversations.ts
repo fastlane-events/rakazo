@@ -185,16 +185,19 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
       select: { provider: true, workspaceId: true, externalKey: true },
     });
     if (!conversation) return false;
+    // A workspace's channels are keyed under it; a deployment-wide bot's channels are not. A
+    // bot's own app answers only as that bot.
     const installation = await prisma.messagingInstallation.findFirst({
       where: {
+        id: conversation.externalKey.split(":", 1)[0],
         provider: conversation.provider,
         workspaceId: conversation.workspaceId,
         spaceId: actor.spaceId,
         userId: actor.userId,
+        appKey: "",
       },
       select: { id: true },
     });
-    // A workspace's channels are keyed under it; a deployment-wide bot's channels are not.
-    return Boolean(installation && conversation.externalKey.startsWith(`${installation.id}:`));
+    return Boolean(installation);
   }
 }

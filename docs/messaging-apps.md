@@ -64,6 +64,11 @@ The bot uses its memory and notes only for your own messages: the Slack account 
 workspace or linked its DMs. It answers anyone else in the workspace, including guests and other
 apps, the way it answers a group chat.
 
+When your server operator has set it up, the space owner can give a bot a **Slack user of its
+own**, with the bot's name and picture: open the workspace's menu and choose **Give _bot_ its own
+Slack user**. That Slack user answers only as that bot, in channels it is invited to and in direct
+messages from anyone in the workspace. **Remove Slack user** removes it from Slack.
+
 A [routine](./routines.md) can also start from a **Slack message**.
 
 ## Telegram

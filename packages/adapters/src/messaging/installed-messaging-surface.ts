@@ -15,6 +15,7 @@ type CachedSurface = {
   /** As last loaded: inbound messages go to the bot it names now. */
   installation: MessagingInstallation;
   workspaceId: string;
+  appKey: string;
   digest: string;
   surface: MessagingSurface;
   users: number;
@@ -81,22 +82,29 @@ export class InstalledMessagingSurface implements MessagingSurface {
   private async webhook(request: Request): Promise<Response> {
     let verified: Awaited<ReturnType<MessagingInstallProvider["parseWebhook"]>>;
     try {
-      verified = await this.provider.parseWebhook(request);
+      verified = await this.provider.parseWebhook(request, (appId) =>
+        this.store.appSigningSecret
+          ? this.store.appSigningSecret(this.provider.provider, appId)
+          : Promise.resolve(null),
+      );
     } catch {
       return new Response("Invalid webhook", { status: 401 });
     }
     if (verified.challenge !== undefined) return Response.json({ challenge: verified.challenge });
     if (!verified.workspaceId) return new Response("Missing workspace", { status: 400 });
+    const appKey = verified.appKey ?? "";
     if (verified.uninstalled) {
-      await this.store.removeWorkspace(this.provider.provider, verified.workspaceId);
+      await this.store.removeWorkspace(this.provider.provider, verified.workspaceId, appKey);
       await Promise.all(
         [...this.surfaces]
-          .filter(([, entry]) => entry.workspaceId === verified.workspaceId)
+          .filter(
+            ([, entry]) => entry.workspaceId === verified.workspaceId && entry.appKey === appKey,
+          )
           .map(([id]) => this.evict(id)),
       );
       return new Response(null, { status: 200 });
     }
-    const installation = await this.store.get(this.provider.provider, verified.workspaceId);
+    const installation = await this.store.get(this.provider.provider, verified.workspaceId, appKey);
     if (!installation) return new Response(null, { status: 200 });
     return this.withSurface(
       installation,
@@ -198,7 +206,9 @@ export class InstalledMessagingSurface implements MessagingSurface {
     fn: (surface: MessagingSurface) => Promise<T>,
   ): Promise<T> {
     const retired: CachedSurface[] = [];
-    const digest = credentialDigest(installation.credential);
+    const digest = credentialDigest(
+      `${installation.credential}\n${installation.signingSecret ?? ""}`,
+    );
     let entry = this.surfaces.get(installation.id);
     if (entry && entry.digest !== digest) {
       this.surfaces.delete(installation.id);
@@ -206,10 +216,11 @@ export class InstalledMessagingSurface implements MessagingSurface {
       entry = undefined;
     }
     if (!entry) {
-      const surface = this.provider.surface(installation.credential);
+      const surface = this.provider.surface(installation.credential, installation.signingSecret);
       const created: CachedSurface = {
         installation,
         workspaceId: installation.workspaceId,
+        appKey: installation.appKey,
         digest,
         surface,
         users: 0,
@@ -282,6 +293,7 @@ function scopeMessage(
     conversationKey: `${installation.id}:${event.conversationKey ?? event.threadId}`,
     installationSpaceId: installation.spaceId,
     installationBotId: installation.botId,
+    ...(installation.appKey ? { installationOwnApp: true } : {}),
     handle: `${installation.workspaceId}:${event.handle}`,
     from: installationSenderAddress(installation.workspaceId, event.from),
     participants: event.participants.map((id) =>

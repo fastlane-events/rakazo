@@ -1069,7 +1069,6 @@ msgstr "Еженедельная сводка изменений по темам
 msgid "About {kb} KB of memory no longer reaches the bot."
 msgstr "Около {kb} КБ памяти больше не доходит до бота."
 
-#: apps/mobile/components/ui/info-button.tsx
 #: apps/web/src/components/InfoTooltip.tsx
 msgid "About {label}"
 msgstr "О настройке «{label}»"
@@ -5818,6 +5817,7 @@ msgstr "Удалённый бот"
 msgid "Deleted routine \"{name}\""
 msgstr "Удалена задача «{name}»"
 
+#: apps/mobile/components/bots/bot-deletion-progress.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
@@ -6913,6 +6913,15 @@ msgstr "Git-событие"
 msgid "GitHub APK"
 msgstr "GitHub APK"
 
+#. placeholder {0}: only.name
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Give {0} its own Slack user"
+msgstr ""
+
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Give a bot its own Slack user"
+msgstr ""
+
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
 msgid "Give a friend {weeks} weeks free"
@@ -6985,8 +6994,8 @@ msgid "Groups"
 msgstr "Группы"
 
 #: packages/i18n/src/bot-removal.ts
-msgid "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
-msgstr "Группы, в которых осталось меньше двух ботов, тоже удаляются вместе с их сообщениями, файлами и страницами."
+msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
+msgstr ""
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
@@ -10923,6 +10932,10 @@ msgstr "Удалить навык {name}"
 msgid "Remove skills"
 msgstr "Удалить навыки"
 
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Remove Slack user"
+msgstr ""
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
 msgstr "Удалить условие {condition}"
@@ -11462,6 +11475,10 @@ msgstr "Выполняется…"
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Runs"
 msgstr "Запуски"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Runs as soon as the event happens"
+msgstr ""
 
 #. placeholder {0}: descriptor.displayName
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx

@@ -1069,7 +1069,6 @@ msgstr "Ein wöchentlicher Überblick, was sich bei deinen Themen getan hat"
 msgid "About {kb} KB of memory no longer reaches the bot."
 msgstr "Etwa {kb} KB an Erinnerungen erreichen den Bot nicht mehr."
 
-#: apps/mobile/components/ui/info-button.tsx
 #: apps/web/src/components/InfoTooltip.tsx
 msgid "About {label}"
 msgstr "Über {label}"
@@ -5818,6 +5817,7 @@ msgstr "Gelöschter Bot"
 msgid "Deleted routine \"{name}\""
 msgstr "Routine „{name}“ gelöscht"
 
+#: apps/mobile/components/bots/bot-deletion-progress.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
@@ -6913,6 +6913,15 @@ msgstr "Git-Ereignis"
 msgid "GitHub APK"
 msgstr "GitHub APK"
 
+#. placeholder {0}: only.name
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Give {0} its own Slack user"
+msgstr ""
+
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Give a bot its own Slack user"
+msgstr ""
+
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
 msgid "Give a friend {weeks} weeks free"
@@ -6985,8 +6994,8 @@ msgid "Groups"
 msgstr "Gruppen"
 
 #: packages/i18n/src/bot-removal.ts
-msgid "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
-msgstr "Gruppen, in denen weniger als zwei Bots bleiben, werden ebenfalls gelöscht, einschließlich ihrer Nachrichten, Dateien und Seiten."
+msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
+msgstr ""
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
@@ -10923,6 +10932,10 @@ msgstr "Skill {name} entfernen"
 msgid "Remove skills"
 msgstr "Skills entfernen"
 
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Remove Slack user"
+msgstr ""
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
 msgstr "Bedingung {condition} entfernen"
@@ -11462,6 +11475,10 @@ msgstr "Wird ausgeführt…"
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Runs"
 msgstr "Ausführungen"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Runs as soon as the event happens"
+msgstr ""
 
 #. placeholder {0}: descriptor.displayName
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx

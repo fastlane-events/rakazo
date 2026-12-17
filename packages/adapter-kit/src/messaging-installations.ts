@@ -11,12 +11,23 @@ export interface MessagingInstallation {
   userId: string;
   botId: string;
   credential: string;
+  /** "" for the deployment's own app; otherwise the bot's own app it was installed through. */
+  appKey: string;
+  /** The bot's own app's signing secret; the deployment's app uses the configured one. */
+  signingSecret?: string;
 }
 
 export interface MessagingInstallationStore {
-  get(provider: string, workspaceId: string): Promise<MessagingInstallation | null>;
-  removeWorkspace(provider: string, workspaceId: string): Promise<void>;
+  /** `appKey` defaults to the deployment's own app. */
+  get(
+    provider: string,
+    workspaceId: string,
+    appKey?: string,
+  ): Promise<MessagingInstallation | null>;
+  removeWorkspace(provider: string, workspaceId: string, appKey?: string): Promise<void>;
   getById(id: string): Promise<MessagingInstallation | null>;
+  /** The signing secret of a bot's own app, by the platform's app id; null for any other app. */
+  appSigningSecret?(provider: string, externalAppId: string): Promise<string | null>;
 }
 
 /**
@@ -44,8 +55,19 @@ export interface MessagingInstallProvider extends MessagingPlatformDescriptor {
     credential: string;
     ownerId?: string;
   }>;
+  /**
+   * Verifies a delivery with the signing secret of the app it names, when `appSigningSecret`
+   * knows that app, else with the deployment's. `appKey` is "" for the deployment's app.
+   */
   parseWebhook(
     request: Request,
-  ): Promise<{ request: Request; workspaceId?: string; challenge?: string; uninstalled?: boolean }>;
-  surface(credential: string): MessagingSurface;
+    appSigningSecret?: (externalAppId: string) => Promise<string | null>,
+  ): Promise<{
+    request: Request;
+    workspaceId?: string;
+    appKey?: string;
+    challenge?: string;
+    uninstalled?: boolean;
+  }>;
+  surface(credential: string, signingSecret?: string): MessagingSurface;
 }

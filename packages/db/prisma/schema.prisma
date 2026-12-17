@@ -151,6 +151,7 @@ model User {
   @@unique([email])
   @@map("user")
   messagingInstallations MessagingInstallation[]
+  messagingApps MessagingApp[]
   messagingInstallSessions MessagingInstallSession[]
 }
 
@@ -1040,6 +1041,7 @@ model Space {
   @@index([createdByUserId])
   @@map("spaces")
   messagingInstallations MessagingInstallation[]
+  messagingApps MessagingApp[]
   messagingInstallSessions MessagingInstallSession[]
 }
 
@@ -1388,6 +1390,7 @@ model Bot {
   @@index([modelCredentialId])
   @@map("bots")
   messagingInstallations MessagingInstallation[]
+  messagingApps MessagingApp[]
   messagingInstallSessions MessagingInstallSession[]
 }
 
@@ -3500,12 +3503,43 @@ model MessagingInstallation {
   bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
   ciphertext String
   ownerAddress String?
+  /// The platform app it is installed through: "" for the deployment's own app, else a bot's
+  /// own app (Slack's app id, as on `MessagingApp.externalAppId`).
+  appKey String @default("")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  @@unique([provider, workspaceId])
+  @@unique([provider, workspaceId, appKey])
   @@index([spaceId, userId])
   identities MessagingIdentity[]
   @@map("messaging_installations")
+}
+
+/// A bot's own chat app, so it shows in the workspace under its own name and picture. Made
+/// through the deployment's manager credential; its installation is a `MessagingInstallation`
+/// whose `appKey` is `externalAppId`.
+model MessagingApp {
+  id String @id @default(cuid())
+  provider String
+  spaceId String
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  /// The bot's owner, who owns the installation too.
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  botId String
+  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+  /// Null until the platform has made the app.
+  externalAppId String?
+  clientId String?
+  /// The app's client and signing secrets, sealed with the deployment key.
+  secretsCiphertext String?
+  eventsConfiguredAt DateTime?
+  iconSetAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([provider, botId])
+  @@unique([provider, externalAppId])
+  @@index([spaceId, userId])
+  @@map("messaging_apps")
 }
 
 model MessagingInstallSession {

@@ -152,7 +152,9 @@ export async function startMessagingRuntime({
       await applyMessagingOutboundStatus(prisma, event);
       return;
     }
-    if (event.installationBotId && !event.isDirect) {
+    // A bot's own app is that bot in the workspace: its direct messages reach it like a room
+    // does, whichever bot the sender linked their own messages to.
+    if (event.installationBotId && (!event.isDirect || event.installationOwnApp)) {
       if (!event.installationId || !event.workspaceId) return;
       await handleTeamChatInbound(
         bridgeFor(

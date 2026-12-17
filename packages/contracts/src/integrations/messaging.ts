@@ -23,6 +23,8 @@ export const MessagingInstallationSummarySchema = z.object({
   botName: z.string().optional(),
   /** The owner's bots in the workspace's Space, any of which can answer there. */
   bots: z.array(MessagingBotChoiceSchema).optional(),
+  /** Installed through the bot's own app: it answers only as that bot. */
+  ownApp: z.boolean().optional(),
 });
 export type MessagingInstallationSummary = z.infer<typeof MessagingInstallationSummarySchema>;
 export const MessagingInstallationsStatusSchema = z.object({
@@ -32,6 +34,11 @@ export const MessagingInstallationsStatusSchema = z.object({
   installations: z.array(MessagingInstallationSummarySchema),
   /** The caller's own bots in the current Space, one of which answers in a workspace connected here. */
   bots: z.array(MessagingBotChoiceSchema).optional(),
+  /**
+   * The Space's bots the caller may give a Slack app of their own, with whether each has one.
+   * Only for the Space owner, on a deployment that can make them.
+   */
+  ownAppBots: z.array(MessagingBotChoiceSchema.extend({ ownApp: z.boolean() })).optional(),
 });
 export type MessagingInstallationsStatus = z.infer<typeof MessagingInstallationsStatusSchema>;
 

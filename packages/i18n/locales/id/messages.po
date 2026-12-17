@@ -1063,7 +1063,6 @@ msgstr "Ringkasan mingguan tentang perubahan pada topik yang Anda ikuti"
 msgid "About {kb} KB of memory no longer reaches the bot."
 msgstr "Sekitar {kb} KB memori tidak lagi menjangkau bot."
 
-#: apps/mobile/components/ui/info-button.tsx
 #: apps/web/src/components/InfoTooltip.tsx
 msgid "About {label}"
 msgstr "Tentang {label}"
@@ -5812,6 +5811,7 @@ msgstr "Bot dihapus"
 msgid "Deleted routine \"{name}\""
 msgstr "Rutinitas \"{name}\" dihapus"
 
+#: apps/mobile/components/bots/bot-deletion-progress.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
@@ -6907,6 +6907,15 @@ msgstr "Event Git"
 msgid "GitHub APK"
 msgstr "GitHub APK"
 
+#. placeholder {0}: only.name
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Give {0} its own Slack user"
+msgstr ""
+
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Give a bot its own Slack user"
+msgstr ""
+
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
 msgid "Give a friend {weeks} weeks free"
@@ -6979,8 +6988,8 @@ msgid "Groups"
 msgstr "Grup"
 
 #: packages/i18n/src/bot-removal.ts
-msgid "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
-msgstr "Grup yang tersisa dengan kurang dari dua bot juga akan dihapus, termasuk pesan, file, dan halamannya."
+msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
+msgstr ""
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
@@ -10917,6 +10926,10 @@ msgstr "Hapus keahlian {name}"
 msgid "Remove skills"
 msgstr "Hapus keahlian"
 
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Remove Slack user"
+msgstr ""
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
 msgstr "Hapus kondisi {condition}"
@@ -11456,6 +11469,10 @@ msgstr "Menjalankan…"
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Runs"
 msgstr "Eksekusi"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Runs as soon as the event happens"
+msgstr ""
 
 #. placeholder {0}: descriptor.displayName
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx

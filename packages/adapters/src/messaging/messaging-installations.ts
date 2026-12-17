@@ -7,6 +7,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MessagingInstallRefusedError } from "@rakazo/adapter-kit";
 import type { Actor, MessagingInstallationSummary } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { IsolationError, isUniqueViolation, runAsSystem } from "@rakazo/db";
 import { credentialDigest } from "../secrets/credential-digest.js";
@@ -18,16 +19,23 @@ import {
   savedSecretIn,
 } from "../secrets/secret-cleanup.js";
 import { installationSenderAddress } from "./installed-messaging-surface.js";
+import type { MessagingOwnApps } from "./messaging-own-apps.js";
+import { appRecordId } from "./messaging-own-apps.js";
 
 type BotChoice = { id: string; name: string };
 
 /** OAuth state is short-lived, single-use and tied to a user, space and bot. */
 export class MessagingInstallations implements MessagingInstallationStore {
+  /** Set when bots can have their own apps; a deleted bot's app goes with it. */
+  ownApps?: MessagingOwnApps;
+
   constructor(
     private readonly prisma: PrismaClient,
     private readonly secrets: SecretStore,
     readonly provider: MessagingInstallProvider,
     private readonly cleanupJobs: SecretCleanupDeps["jobs"],
+    /** Opens bots' own apps' secrets, sealed with the deployment key. */
+    private readonly appSeal?: SecretStore,
   ) {}
 
   private get cleanup(): SecretCleanupDeps {
@@ -107,7 +115,11 @@ export class MessagingInstallations implements MessagingInstallationStore {
         throw new MessagingInstallRefusedError("Installation owner is no longer available");
       const external = await this.provider.exchange(code);
       const where = {
-        provider_workspaceId: { provider: session.provider, workspaceId: external.workspaceId },
+        provider_workspaceId_appKey: {
+          provider: session.provider,
+          workspaceId: external.workspaceId,
+          appKey: "",
+        },
       };
       const existing = await this.prisma.messagingInstallation.findUnique({ where });
       // The owner reconnecting from the same space may pick another bot: the workspace moves to it.
@@ -216,6 +228,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
           workspaceName: true,
           spaceId: true,
           botId: true,
+          appKey: true,
           bot: { select: { name: true } },
         },
         orderBy: { createdAt: "asc" },
@@ -232,10 +245,11 @@ export class MessagingInstallations implements MessagingInstallationStore {
       const botsIn = (spaceId: string) =>
         bots.filter((bot) => bot.spaceId === spaceId).map(({ id, name }) => ({ id, name }));
       return {
-        installations: rows.map(({ bot, spaceId, ...row }) => ({
+        installations: rows.map(({ bot, spaceId, appKey, ...row }) => ({
           ...row,
           botName: bot.name,
-          bots: botsIn(spaceId),
+          // A bot's own app answers only as that bot.
+          ...(appKey ? { ownApp: true } : { bots: botsIn(spaceId) }),
         })),
         bots: botsIn(actor.spaceId),
       };
@@ -249,6 +263,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
         where: {
           provider: this.provider.provider,
           spaceId: actor.spaceId,
+          appKey: "",
           userId: { not: actor.userId },
           space: { memberships: { some: { userId: actor.userId } } },
         },
@@ -273,9 +288,18 @@ export class MessagingInstallations implements MessagingInstallationStore {
           userId: actor.userId,
           space: { memberships: { some: { userId: actor.userId } } },
         },
-        select: { id: true, provider: true, workspaceId: true, spaceId: true, botId: true },
+        select: {
+          id: true,
+          provider: true,
+          workspaceId: true,
+          spaceId: true,
+          botId: true,
+          appKey: true,
+        },
       });
       if (!installation) throw new IsolationError("Workspace not found");
+      if (installation.appKey)
+        throw new ClientError("CONFLICT", "A bot's own app answers only as that bot");
       const { botId: previousBotId } = installation;
       if (previousBotId === botId) return;
       const bot = await this.prisma.bot.findFirst({
@@ -299,11 +323,14 @@ export class MessagingInstallations implements MessagingInstallationStore {
       const installation = await this.prisma.messagingInstallation.findFirst({
         where: { id, userId: actor.userId },
       });
-      if (installation) await this.removeOwned(installation);
+      // A bot's own app goes as a whole, from the platform too.
+      if (installation?.appKey && this.ownApps) await this.ownApps.removeForBot(installation.botId);
+      else if (installation) await this.removeOwned(installation);
     });
   }
 
   async removeForBot(bot: { id: string; spaceId: string; userId: string }): Promise<void> {
+    await this.ownApps?.removeForBot(bot.id);
     await runAsSystem("disconnect deleted bot messaging installations", async () => {
       const installations = await this.prisma.messagingInstallation.findMany({
         where: { spaceId: bot.spaceId, userId: bot.userId },
@@ -362,17 +389,103 @@ export class MessagingInstallations implements MessagingInstallationStore {
     );
   }
 
-  get(provider: string, workspaceId: string) {
-    return this.load({ provider_workspaceId: { provider, workspaceId } });
+  get(provider: string, workspaceId: string, appKey = "") {
+    return this.load({ provider_workspaceId_appKey: { provider, workspaceId, appKey } });
   }
 
-  async removeWorkspace(provider: string, workspaceId: string): Promise<void> {
+  async removeWorkspace(provider: string, workspaceId: string, appKey = ""): Promise<void> {
     await runAsSystem("remove uninstalled messaging workspace", async () => {
       const installation = await this.prisma.messagingInstallation.findUnique({
-        where: { provider_workspaceId: { provider, workspaceId } },
+        where: { provider_workspaceId_appKey: { provider, workspaceId, appKey } },
       });
       if (installation) await this.removeOwned(installation);
     });
+  }
+
+  /** Every installation of a bot's own app, as the app itself goes. */
+  async removeApp(appKey: string): Promise<void> {
+    if (!appKey) throw new Error("Not a bot's own app");
+    await runAsSystem("remove a bot's own app installations", async () => {
+      const installations = await this.prisma.messagingInstallation.findMany({
+        where: { provider: this.provider.provider, appKey },
+      });
+      for (const installation of installations) await this.removeOwned(installation);
+    });
+  }
+
+  /**
+   * Saves a bot's own app's installation, made without an OAuth visit, as the bot's owner's. The
+   * owner's own address in the workspace, when the space's connection knows it, keeps their memory
+   * and notes theirs there too.
+   */
+  async installOwnApp(input: {
+    appKey: string;
+    workspaceId: string;
+    workspaceName: string;
+    credential: string;
+    bot: { id: string; spaceId: string; userId: string };
+  }): Promise<void> {
+    const { appKey, workspaceId, workspaceName, bot } = input;
+    const provider = this.provider.provider;
+    const id = randomBytes(16).toString("hex");
+    const connection = await this.prisma.messagingInstallation.findUnique({
+      where: { provider_workspaceId_appKey: { provider, workspaceId, appKey: "" } },
+      select: { userId: true, ownerAddress: true },
+    });
+    const ownerAddress = connection?.userId === bot.userId ? connection.ownerAddress : null;
+    const sealed = await this.secrets.put(
+      input.credential,
+      {
+        operationId: id,
+        traceId: id,
+        spaceId: bot.spaceId,
+        userId: bot.userId,
+        signal: AbortSignal.timeout(10_000),
+      },
+      { recordId: id },
+    );
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.messagingInstallation.create({
+          data: {
+            id,
+            provider,
+            workspaceId,
+            workspaceName,
+            appKey,
+            spaceId: bot.spaceId,
+            userId: bot.userId,
+            botId: bot.id,
+            ciphertext: sealed.ciphertext,
+            ownerAddress,
+          },
+        });
+        await savedSecretIn(this.cleanup, tx, sealed.ciphertext);
+      });
+    } catch (error) {
+      await cleanUpUnsavedSecret(this.cleanup, credential(id, sealed.ciphertext));
+      throw error;
+    }
+  }
+
+  /** The signing secret of a bot's own app; null for an app this deployment did not make. */
+  async appSigningSecret(provider: string, externalAppId: string): Promise<string | null> {
+    if (!this.appSeal) return null;
+    return runAsSystem("resolve a bot's own app's signing secret", async () => {
+      const app = await this.prisma.messagingApp.findUnique({
+        where: { provider_externalAppId: { provider, externalAppId } },
+        select: { id: true, secretsCiphertext: true },
+      });
+      return app?.secretsCiphertext ? (await this.openApp(app)).signingSecret : null;
+    });
+  }
+
+  private async openApp(app: { id: string; secretsCiphertext: string | null }) {
+    if (!this.appSeal || !app.secretsCiphertext) throw new Error("App secrets unavailable");
+    return JSON.parse(await this.appSeal.load(app.secretsCiphertext, appRecordId(app.id))) as {
+      clientSecret: string;
+      signingSecret: string;
+    };
   }
 
   getById(id: string) {
@@ -380,18 +493,31 @@ export class MessagingInstallations implements MessagingInstallationStore {
   }
 
   private async load(
-    where: { id: string } | { provider_workspaceId: { provider: string; workspaceId: string } },
+    where:
+      | { id: string }
+      | { provider_workspaceId_appKey: { provider: string; workspaceId: string; appKey: string } },
   ): Promise<MessagingInstallation | null> {
     return runAsSystem("resolve verified messaging installation", async () => {
       const row = await this.activeRow(where);
       if (!row) return null;
       const { ciphertext, ...installation } = row;
-      return { ...installation, credential: await this.secrets.load(ciphertext, row.id) };
+      const signingSecret = row.appKey
+        ? await this.appSigningSecret(row.provider, row.appKey)
+        : undefined;
+      // An own app whose secrets are gone cannot be verified: it is not there.
+      if (signingSecret === null) return null;
+      return {
+        ...installation,
+        credential: await this.secrets.load(ciphertext, row.id),
+        ...(signingSecret ? { signingSecret } : {}),
+      };
     });
   }
 
   private async activeRow(
-    where: { id: string } | { provider_workspaceId: { provider: string; workspaceId: string } },
+    where:
+      | { id: string }
+      | { provider_workspaceId_appKey: { provider: string; workspaceId: string; appKey: string } },
   ) {
     const row = await this.prisma.messagingInstallation.findUnique({ where });
     if (!row) return null;

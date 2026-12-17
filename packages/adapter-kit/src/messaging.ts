@@ -100,6 +100,8 @@ export interface MessagingInboundMessage {
   installationId?: string;
   installationSpaceId?: string;
   installationBotId?: string;
+  /** Came through the bot's own app: direct messages there reach that bot, not a linked one. */
+  installationOwnApp?: boolean;
   /** Stable conversation key within the workspace (channel id, DM key, …). */
   conversationKey?: string;
   /** How this message should engage the team-chat bot. */

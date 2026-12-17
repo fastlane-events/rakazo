@@ -246,6 +246,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     space: IN_SPACES,
     secrets: [{ column: "ciphertext", recordId: rowId }],
   },
+  messaging_apps: {
+    skip: "chat apps belong to the source deployment's manager app",
+    ...leftWith(IN_SPACES),
+  },
   messaging_identities: bySpace,
   messaging_channels: { space: `"threadId" IN (${SPACE_THREADS})` },
   messaging_channel_members: {

@@ -2978,6 +2978,7 @@ describe("conversation order", () => {
       userId: "user-1",
       botId: "bot-1",
       credential: "fake-token",
+      appKey: "",
     };
     const installed = new InstalledMessagingSurface(
       {

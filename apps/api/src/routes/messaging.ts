@@ -28,11 +28,18 @@ export function messagingRoutes(ctx: RouterContext) {
         list: authed.messaging.installations.list.handler(async ({ context }) => {
           if (!deps.messagingInstallations)
             return { available: false, installations: [], personalLinkAvailable: false };
-          const [{ installations, bots }, personalLinkAvailable] = await Promise.all([
+          const [{ installations, bots }, personalLinkAvailable, ownAppBots] = await Promise.all([
             deps.messagingInstallations.list(context.actor),
             deps.messagingInstallations.canLinkPersonalMessages(context.actor),
+            deps.messagingInstallations.ownApps?.bots(context.actor),
           ]);
-          return { available: true, installations, bots, personalLinkAvailable };
+          return {
+            available: true,
+            installations,
+            bots,
+            personalLinkAvailable,
+            ...(ownAppBots?.length ? { ownAppBots } : {}),
+          };
         }),
         start: authed.messaging.installations.start.handler(async ({ context, input }) => {
           if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
@@ -59,6 +66,14 @@ export function messagingRoutes(ctx: RouterContext) {
           await deps.messagingInstallations.setBot(context.actor, input.id, input.botId);
           return { ok: true as const };
         }),
+        giveOwnApp: authed.messaging.installations.giveOwnApp.handler(
+          async ({ context, input }) => {
+            const ownApps = deps.messagingInstallations?.ownApps;
+            if (!ownApps) throw new ORPCError("BAD_REQUEST");
+            await ownApps.give(context.actor, input.botId);
+            return { ok: true as const };
+          },
+        ),
       },
       status: authed.messaging.status.handler(async ({ context, input }) => {
         const userId = context.actor.userId;

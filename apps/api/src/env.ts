@@ -179,6 +179,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   experiments: string | undefined;
   slackClientId?: string;
   slackClientSecret?: string;
+  /** A Slack manager app's user token, with which bots get Slack apps of their own. */
+  slackManagerUserToken?: string;
   /** Unknown chat senders auto-provision their own accounts when true. */
   messagingOpenSignup: boolean;
   /** Bot that owns team/external chat rooms on the messaging surface. */
@@ -436,6 +438,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     billingEmulator: source.BILLING_EMULATOR === "true" && source.NODE_ENV !== "production",
     slackClientId: optional(source.SLACK_CLIENT_ID),
     slackClientSecret: optional(source.SLACK_CLIENT_SECRET),
+    slackManagerUserToken: optional(source.SLACK_MANAGER_USER_TOKEN),
     messagingOpenSignup: source.MESSAGING_OPEN_SIGNUP === "true",
     teamChatBotId: optional(source.TEAM_CHAT_BOT_ID) ?? optional(source.SLACK_RAKAZO_BOT_ID),
     teamChatJudgeProvider: optional(source.TEAM_CHAT_JUDGE_PROVIDER),

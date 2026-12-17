@@ -9,13 +9,18 @@ const config = {
   signingSecret: "signing-secret",
   redirectUri: "https://app.example.test/callback",
 };
-function signed(body: string, timestamp = String(Math.floor(Date.now() / 1000))) {
-  return new Request("https://app.example.test/webhook", {
+function signed(
+  body: string,
+  timestamp = String(Math.floor(Date.now() / 1000)),
+  secret = config.signingSecret,
+  url = "https://app.example.test/webhook",
+) {
+  return new Request(url, {
     method: "POST",
     body,
     headers: {
       "x-slack-request-timestamp": timestamp,
-      "x-slack-signature": `v0=${createHmac("sha256", config.signingSecret).update(`v0:${timestamp}:${body}`).digest("hex")}`,
+      "x-slack-signature": `v0=${createHmac("sha256", secret).update(`v0:${timestamp}:${body}`).digest("hex")}`,
     },
   });
 }
@@ -128,4 +133,49 @@ it.each([
   const failure = new SlackInstallProvider(config, vi.fn<typeof fetch>(answer)).exchange("code");
   await expect(failure).rejects.toThrow();
   await expect(failure).rejects.not.toBeInstanceOf(MessagingInstallRefusedError);
+});
+
+it("verifies a bot's own app's events with that app's signing secret, by the app they name", async () => {
+  const provider = new SlackInstallProvider(config);
+  const apps = vi.fn(async (appId: string) => (appId === "A0OWN" ? "own-signing-secret" : null));
+  const now = String(Math.floor(Date.now() / 1000));
+  const event = JSON.stringify({ team_id: "T1", api_app_id: "A0OWN", event: { type: "message" } });
+  expect(await provider.parseWebhook(signed(event, now, "own-signing-secret"), apps)).toMatchObject(
+    { workspaceId: "T1", appKey: "A0OWN" },
+  );
+  // Signed with the deployment's secret while naming the own app: forged.
+  await expect(provider.parseWebhook(signed(event, now), apps)).rejects.toThrow("Invalid webhook");
+  // Another app's secret never verifies it either.
+  await expect(provider.parseWebhook(signed(event, now, "other-secret"), apps)).rejects.toThrow(
+    "Invalid webhook",
+  );
+});
+
+it("verifies an app this deployment did not make with its own secret, as the deployment's app", async () => {
+  const provider = new SlackInstallProvider(config);
+  const apps = vi.fn(async () => null);
+  const event = JSON.stringify({
+    team_id: "T1",
+    api_app_id: "A0SERVER",
+    event: { type: "message" },
+  });
+  expect(await provider.parseWebhook(signed(event), apps)).toMatchObject({
+    workspaceId: "T1",
+    appKey: "",
+  });
+  expect(apps).toHaveBeenCalledWith("A0SERVER");
+});
+
+it("answers an own app's URL check, which names no app, by the app its URL names", async () => {
+  const provider = new SlackInstallProvider(config);
+  const apps = vi.fn(async (appId: string) => (appId === "A0OWN" ? "own-signing-secret" : null));
+  const check = JSON.stringify({ type: "url_verification", challenge: "fake-challenge" });
+  const now = String(Math.floor(Date.now() / 1000));
+  const url = "https://app.example.test/webhook?app=A0OWN";
+  expect(
+    await provider.parseWebhook(signed(check, now, "own-signing-secret", url), apps),
+  ).toMatchObject({ challenge: "fake-challenge", appKey: "A0OWN" });
+  await expect(
+    provider.parseWebhook(signed(check, now, config.signingSecret, url), apps),
+  ).rejects.toThrow("Invalid webhook");
 });

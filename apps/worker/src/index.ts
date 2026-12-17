@@ -163,6 +163,8 @@ async function main() {
       ...messagingEnvFromProcess(process.env),
       slackClientId: process.env.SLACK_CLIENT_ID?.trim() || undefined,
       slackClientSecret: process.env.SLACK_CLIENT_SECRET?.trim() || undefined,
+      slackManagerUserToken: process.env.SLACK_MANAGER_USER_TOKEN?.trim() || undefined,
+      encryptionKey: env.encryptionKey,
     },
     deploymentModelConfigured: env.deploymentModelConfigured,
     openSignup: process.env.MESSAGING_OPEN_SIGNUP === "true",

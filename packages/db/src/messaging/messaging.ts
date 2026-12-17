@@ -350,7 +350,7 @@ export async function teamChatRunFromOwner(
 ): Promise<boolean> {
   const conversation = await prisma.externalConversation.findUnique({
     where: { id: input.externalConversationId },
-    select: { provider: true, workspaceId: true, userId: true, botId: true },
+    select: { provider: true, workspaceId: true, externalKey: true, userId: true, botId: true },
   });
   if (!conversation) return false;
   const prefix = teamChatRunClientNonce(conversation.provider, "");
@@ -378,12 +378,12 @@ export async function teamChatRunFromOwner(
   if (senders.some((sender) => sender.senderIsBot)) return false;
   const addresses = [...new Set(senders.map((sender) => sender.senderId))];
   const [installation, identities] = await Promise.all([
-    prisma.messagingInstallation.findUnique({
+    // A workspace's conversations are keyed under the installation they came through.
+    prisma.messagingInstallation.findFirst({
       where: {
-        provider_workspaceId: {
-          provider: conversation.provider,
-          workspaceId: conversation.workspaceId,
-        },
+        id: conversation.externalKey.split(":", 1)[0],
+        provider: conversation.provider,
+        workspaceId: conversation.workspaceId,
       },
       select: { ownerAddress: true, userId: true, botId: true },
     }),

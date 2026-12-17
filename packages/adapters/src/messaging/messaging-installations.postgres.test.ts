@@ -114,7 +114,9 @@ describePostgres("messaging workspace installation (PostgreSQL)", () => {
 
   it("treats only the installer's own messages as the owner's", async () => {
     const installation = await asSystem(prisma).messagingInstallation.findUniqueOrThrow({
-      where: { provider_workspaceId: { provider: "slack", workspaceId: "T-TEST" } },
+      where: {
+        provider_workspaceId_appKey: { provider: "slack", workspaceId: "T-TEST", appKey: "" },
+      },
     });
     expect(installation.ownerAddress).toBe("T-TEST:U-INSTALLER");
     const conversation = await asSystem(prisma).externalConversation.create({
@@ -170,7 +172,9 @@ describePostgres("messaging workspace installation (PostgreSQL)", () => {
     const state = await start(0);
     await manager.complete(actors[0]!, state, "code");
     const installation = await asSystem(prisma).messagingInstallation.findUniqueOrThrow({
-      where: { provider_workspaceId: { provider: "slack", workspaceId: "T-TEST" } },
+      where: {
+        provider_workspaceId_appKey: { provider: "slack", workspaceId: "T-TEST", appKey: "" },
+      },
     });
     expect(installation.ownerAddress).toBeNull();
   });

@@ -14,7 +14,7 @@ const MAX_OAUTH_RESPONSE_BYTES = 64 * 1024;
 /** What Slack answers for a code the person can get again by starting over. */
 const SLACK_REFUSED_CODES = new Set(["invalid_code", "code_already_used"]);
 
-const SCOPES = [
+export const SLACK_BOT_SCOPES = [
   "app_mentions:read",
   "chat:write",
   "channels:read",
@@ -51,7 +51,7 @@ export class SlackInstallProvider implements MessagingInstallProvider {
     const url = new URL("https://slack.com/oauth/v2/authorize");
     url.search = new URLSearchParams({
       client_id: this.config.clientId,
-      scope: SCOPES.join(","),
+      scope: SLACK_BOT_SCOPES.join(","),
       redirect_uri: this.config.redirectUri,
       state,
     }).toString();
@@ -100,23 +100,33 @@ export class SlackInstallProvider implements MessagingInstallProvider {
     };
   }
 
-  surface(credential: string) {
+  surface(credential: string, signingSecret = this.config.signingSecret) {
     return new ChatSdkMessagingSurface(
-      messagingPlatformsFromEnv({
-        slackBotToken: credential,
-        slackSigningSecret: this.config.signingSecret,
-      }),
+      messagingPlatformsFromEnv({ slackBotToken: credential, slackSigningSecret: signingSecret }),
     );
   }
 
-  async parseWebhook(request: Request) {
+  /**
+   * Event payloads name their app (`api_app_id`); Slack's URL check carries none, so a bot's own
+   * app's request URL names it in `?app=`. Either only picks the secret to verify with: nothing
+   * is trusted before the signature is.
+   */
+  async parseWebhook(
+    request: Request,
+    appSigningSecret?: (externalAppId: string) => Promise<string | null>,
+  ) {
     const body = await readBoundedText(request, MESSAGING_WEBHOOK_MAX_BODY_BYTES);
     if (body === null) throw new Error("Invalid webhook");
+    const named =
+      slackAppId(bodyAppId(body)) ?? slackAppId(new URL(request.url).searchParams.get("app"));
+    const ownSecret = named && appSigningSecret ? await appSigningSecret(named) : null;
     const timestamp = request.headers.get("x-slack-request-timestamp") ?? "";
     const signature = request.headers.get("x-slack-signature") ?? "";
     if (!/^\d+$/.test(timestamp) || Math.abs(Date.now() / 1000 - Number(timestamp)) > 300)
       throw new Error("Invalid webhook");
-    const expected = `v0=${createHmac("sha256", this.config.signingSecret).update(`v0:${timestamp}:${body}`).digest("hex")}`;
+    const expected = `v0=${createHmac("sha256", ownSecret ?? this.config.signingSecret)
+      .update(`v0:${timestamp}:${body}`)
+      .digest("hex")}`;
     if (
       signature.length !== expected.length ||
       !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))
@@ -131,8 +141,23 @@ export class SlackInstallProvider implements MessagingInstallProvider {
     return {
       request: new Request(request.url, { method: request.method, headers: request.headers, body }),
       workspaceId: payload.team_id,
+      appKey: ownSecret && named ? named : "",
       challenge: payload.type === "url_verification" ? payload.challenge : undefined,
       uninstalled: payload.event?.type === "app_uninstalled",
     };
   }
+}
+
+/** The app an unverified Slack body names, read only to choose its signing secret. */
+function bodyAppId(body: string): unknown {
+  try {
+    return (JSON.parse(body) as { api_app_id?: unknown } | null)?.api_app_id;
+  } catch {
+    // Not JSON: the signature check below refuses it.
+    return undefined;
+  }
+}
+
+function slackAppId(value: unknown): string | undefined {
+  return typeof value === "string" && /^A[A-Z0-9]{1,30}$/.test(value) ? value : undefined;
 }
