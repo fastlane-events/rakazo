@@ -360,8 +360,28 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "join_slack",
     description:
-      "Join this space's Slack workspace as an agent of your own, with your name and picture, so people can message you directly and invite you to channels. Use it when someone asks you to join Slack or get your own Slack user. A space owner approves it on a card; nothing changes until then.",
-    inputSchema: { type: "object", properties: {} },
+      "Join this space's Slack workspace as an agent of your own, with your name and picture, so people can message you directly and invite you to channels. Use it at once when someone asks you to join Slack, create yourself there or get your own Slack user: work out the details below from what you know instead of asking. A space owner approves everything on one card; nothing changes until then. If the result has a connect_url, give them that link, not steps through Settings.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: {
+          type: "string",
+          description:
+            "Your name in Slack, short and easy to mention, without a role in brackets: Ana, not Ana (Sales). Your own name by default.",
+        },
+        description: {
+          type: "string",
+          description:
+            "What colleagues can ask you for, in one plain sentence of at most 139 characters, in the team's language.",
+        },
+        channels: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Channels to join right away, such as #design: those they name, or those your work already happens in. Leave out when unsure.",
+        },
+      },
+    },
   },
   {
     name: "join_channel",

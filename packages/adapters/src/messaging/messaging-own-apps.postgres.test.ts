@@ -41,7 +41,14 @@ describePostgres("a bot's own Slack app (PostgreSQL)", () => {
           authed_user: { id: "U-OWNER" },
         });
       case "auth.test":
-        return Response.json({ ok: true, team_id: "T-OWN", team: "Example workspace" });
+        return Response.json({
+          ok: true,
+          team_id: "T-OWN",
+          team: "Example workspace",
+          user: "own_bot",
+        });
+      case "users.lookupByEmail":
+        return Response.json({ ok: true, user: { id: "U-COLLEAGUE" } });
       case "apps.manifest.create":
         return Response.json({
           ok: true,
@@ -141,11 +148,39 @@ describePostgres("a bot's own Slack app (PostgreSQL)", () => {
     const outsider = { ...actors[1]!, spaceId: actors[0]!.spaceId };
     await expect(ownApps.give(outsider, bots[0]!)).rejects.toBeInstanceOf(SpaceOwnerRequiredError);
     expect(await ownApps.bots(outsider)).toEqual([]);
-    // The second space owns its bot but is not connected to the manager's workspace.
+    // The second space owns its bot, but someone else connected the manager's workspace.
+    await expect(ownApps.give(actors[1]!, bots[1]!)).rejects.toMatchObject({ kind: "FORBIDDEN" });
+    await expect(
+      ownApps.preview(actors[1]!.spaceId, bots[1]!, actors[1]!.userId),
+    ).rejects.toMatchObject({ kind: "FORBIDDEN" });
+    expect(calls("apps.manifest.create")).toHaveLength(0);
+  });
+
+  it("counts the workspace its owner connected from another of their spaces", async () => {
+    const connection = { provider: "slack", workspaceId: "T-OWN", appKey: "" };
+    const own = { userId: actors[0]!.userId, spaceId: actors[0]!.spaceId, botId: bots[0]! };
+    const preview = () => ownApps.preview(actors[1]!.spaceId, bots[1]!, actors[1]!.userId);
+    const db = asSystem(prisma).messagingInstallation;
+    await db.updateMany({ where: connection, data: { userId: actors[1]!.userId } });
+    await expect(preview()).resolves.toMatchObject({ workspaceName: "Example workspace" });
+    await db.updateMany({ where: connection, data: own });
+    await expect(preview()).rejects.toMatchObject({ kind: "FORBIDDEN" });
+  });
+
+  it("offers a link that connects the workspace when nobody has", async () => {
+    const connection = { provider: "slack", workspaceId: "T-OWN", appKey: "" };
+    const db = asSystem(prisma).messagingInstallation;
+    await db.updateMany({ where: connection, data: { workspaceId: "T-ELSEWHERE" } });
+    await expect(ownApps.preview(actors[1]!.spaceId, bots[1]!, actors[1]!.userId)).resolves.toEqual(
+      { connectUrl: expect.stringMatching(/^https:\/\/slack\.com\/oauth.*state=/) },
+    );
     await expect(ownApps.give(actors[1]!, bots[1]!)).rejects.toMatchObject({
       kind: "UNPROCESSABLE_CONTENT",
     });
-    expect(calls("apps.manifest.create")).toHaveLength(0);
+    await db.updateMany({
+      where: { ...connection, workspaceId: "T-ELSEWHERE" },
+      data: { workspaceId: "T-OWN" },
+    });
   });
 
   it("picks up after a failed install without making a second app", async () => {
@@ -227,6 +262,50 @@ describePostgres("a bot's own Slack app (PostgreSQL)", () => {
     expect(await installations.get("slack", "T-OWN")).not.toBeNull();
   });
 
+  it("adds a colleague's bot from their own space when the workspace is the whole server's", async () => {
+    const everyone = new MessagingOwnApps(
+      prisma,
+      installations,
+      new SlackAppManager(
+        {
+          managerToken: "fake-manager-token",
+          redirectUri: "https://app.example.test/callback",
+          webhookUrl: "https://inbound.example.test/api/v1/messaging/webhook/slack",
+        },
+        slack,
+      ),
+      seal,
+      { allSpaces: true },
+    );
+    const colleague = actors[1]!;
+    const setVerified = (emailVerified: boolean) =>
+      asSystem(prisma).user.update({ where: { id: colleague.userId }, data: { emailVerified } });
+    const added = async () => {
+      await expect(
+        everyone.preview(colleague.spaceId, bots[1]!, colleague.userId),
+      ).resolves.toMatchObject({ workspaceName: "Example workspace" });
+      await expect(everyone.give(colleague, bots[1]!)).resolves.toEqual({ handle: "own_bot" });
+      const own = await installations.get("slack", "T-OWN", "A0OWN");
+      await everyone.removeForBot(bots[1]!);
+      return own;
+    };
+
+    // Still only for the owner of the bot's space.
+    await expect(
+      everyone.give({ ...actors[0]!, spaceId: colleague.spaceId }, bots[1]!),
+    ).rejects.toBeInstanceOf(SpaceOwnerRequiredError);
+
+    await setVerified(true);
+    expect(await added()).toMatchObject({
+      spaceId: colleague.spaceId,
+      botId: bots[1],
+      ownerAddress: "T-OWN:U-COLLEAGUE",
+    });
+    // An address nobody proved is theirs never makes someone in Slack the bot's owner.
+    await setVerified(false);
+    expect(await added()).toMatchObject({ ownerAddress: null });
+  });
+
   it("adds the bot from chat only once a space owner approved its card", async () => {
     const bot = await asSystem(prisma).bot.findUniqueOrThrow({
       where: { id: bots[0]! },
@@ -242,9 +321,9 @@ describePostgres("a bot's own Slack app (PostgreSQL)", () => {
       } as never) as Promise<Record<string, unknown>>;
 
     // The card says plainly what will happen, before anything is made.
-    const card = await prepareJoinSlack(ctx);
+    const card = await prepareJoinSlack(ctx, {});
     expect(card).toMatchObject({
-      args: {},
+      args: { name: bot.name },
       summary: {
         title: `Add ${bot.name} to Slack as its own agent?`,
         lines: expect.arrayContaining([
@@ -255,7 +334,7 @@ describePostgres("a bot's own Slack app (PostgreSQL)", () => {
     });
 
     // Someone who does not own the space gets no card, only a plain answer.
-    await expect(prepareJoinSlack(chat(actors[1]!.userId))).resolves.toEqual({
+    await expect(prepareJoinSlack(chat(actors[1]!.userId), {})).resolves.toEqual({
       error: "Only the space owner can add an agent to Slack, so ask them to ask me.",
     });
 
@@ -270,12 +349,12 @@ describePostgres("a bot's own Slack app (PostgreSQL)", () => {
     // The owner's approval runs the whole setup, and the bot says how to invite it.
     await expect(run({ approvedByUserId: actors[0]!.userId })).resolves.toMatchObject({
       added: true,
-      invite: `/invite @${bot.name}`,
+      invite: "/invite @own_bot",
     });
     expect(calls("apps.manifest.create")).toHaveLength(1);
     expect(calls("apps.managedInstall")).toHaveLength(1);
     expect(await installations.get("slack", "T-OWN", "A0OWN")).toMatchObject({ botId: bot.id });
-    await expect(prepareJoinSlack(ctx)).resolves.toEqual({
+    await expect(prepareJoinSlack(ctx, {})).resolves.toEqual({
       error: `${bot.name} is already in Example workspace as its own agent`,
     });
   });

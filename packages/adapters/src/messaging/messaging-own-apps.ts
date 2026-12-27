@@ -1,4 +1,4 @@
-import type { MessagingOwnAgents, SecretStore } from "@rakazo/adapter-kit";
+import type { MessagingOwnAgents, OwnAgentProfile, SecretStore } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -29,6 +29,10 @@ export interface OwnAppManager {
   /** Subscribes the app to events, once its signing secret is saved to answer the URL check. */
   enableEvents(appId: string, profile: OwnAppProfile): Promise<void>;
   install(appId: string): Promise<{ workspaceId: string; credential: string }>;
+  /** The name people mention the installed app by, which the platform may have changed. */
+  handle(credential: string): Promise<string | null>;
+  /** The workspace member with this email address, as the installed app sees them. */
+  memberByEmail(credential: string, email: string): Promise<string | null>;
   setIcon(appId: string, image: Blob): Promise<void>;
   remove(appId: string): Promise<void>;
 }
@@ -55,6 +59,8 @@ export class MessagingOwnApps implements MessagingOwnAgents {
     private readonly manager: OwnAppManager,
     /** Seals the app's own secrets with the deployment key. */
     private readonly seal: SecretStore,
+    /** `allSpaces`: everyone on this deployment belongs to the manager's workspace. */
+    private readonly options: { allSpaces: boolean } = { allSpaces: false },
   ) {}
 
   get provider() {
@@ -93,12 +99,13 @@ export class MessagingOwnApps implements MessagingOwnAgents {
   /**
    * What adding the bot would do, for an approval card: the bot's name and the workspace it would
    * join. Refuses what `give` would refuse, so a card never asks for something that cannot happen.
+   * When nobody has connected the workspace yet, the link that connects it instead.
    */
   async preview(
     spaceId: string,
     botId: string,
     userId: string,
-  ): Promise<{ botName: string; workspaceName: string }> {
+  ): Promise<{ botName: string; workspaceName: string } | { connectUrl: string }> {
     return runAsSystem("preview a bot's own chat app", async () => {
       // Checked first, so nobody else learns the workspace's name or whether the bot is there.
       await requireSpaceOwner(this.prisma, { spaceId, userId }).catch((error: unknown) => {
@@ -108,7 +115,18 @@ export class MessagingOwnApps implements MessagingOwnAgents {
           "Only the space owner can add an agent to Slack, so ask them to ask me.",
         );
       });
-      const { bot, workspace } = await this.target(spaceId, botId);
+      const { bot, workspace, connected } = await this.target({ spaceId, userId }, botId);
+      if (!connected) {
+        // A workspace answers as a bot of the person who connects it.
+        if (bot.userId !== userId)
+          throw new OwnAppRefusedError(
+            "FORBIDDEN",
+            `The person who made ${bot.name} has to connect ${workspace.name} first`,
+          );
+        return {
+          connectUrl: await this.installations.start({ userId, spaceId }, bot.id),
+        };
+      }
       const installed = await this.prisma.messagingInstallation.findFirst({
         where: { provider: this.provider, botId: bot.id, appKey: { not: "" } },
         select: { id: true },
@@ -123,45 +141,68 @@ export class MessagingOwnApps implements MessagingOwnAgents {
   }
 
   /** Adds the bot as its own agent, for the space owner: in settings, or by approving its card. */
-  async give(actor: Pick<Actor, "userId" | "spaceId">, botId: string): Promise<void> {
-    await runAsSystem("give a bot its own chat app", async () => {
+  async give(
+    actor: Pick<Actor, "userId" | "spaceId">,
+    botId: string,
+    profile: OwnAgentProfile = {},
+  ): Promise<{ handle: string | null }> {
+    return runAsSystem("give a bot its own chat app", async () => {
       await requireSpaceOwner(this.prisma, actor);
-      const { bot, workspace } = await this.target(actor.spaceId, botId);
+      const { bot, workspace, connected } = await this.target(actor, botId);
+      if (!connected)
+        throw new OwnAppRefusedError(
+          "UNPROCESSABLE_CONTENT",
+          `Connect the ${workspace.name} workspace first`,
+        );
       try {
         await withLease(
           this.prisma,
           `messaging-own-app:${this.provider}:${bot.id}`,
           { ttlMs: SETUP_LEASE_MS },
-          () => this.setUp(bot, workspace),
+          () =>
+            this.setUp(bot, workspace, {
+              name: profile.name || bot.name,
+              description: profile.description || bot.description,
+            }),
         );
       } catch (error) {
         if (error instanceof LeaseHeldError)
           throw new OwnAppRefusedError("CONFLICT", `${bot.name} is already being added`);
         throw error;
       }
+      const installed = await this.installations.forBot(this.provider, bot);
+      const handle =
+        installed &&
+        (await bestEffort("read own chat app handle", this.manager.handle(installed.credential)));
+      return { handle: handle || null };
     });
   }
 
-  /** The bot, and the manager's workspace once it is known to be this space's. */
-  private async target(spaceId: string, botId: string) {
+  /**
+   * The bot, the manager's workspace, and whether this person may add agents to it: always when it
+   * is the whole deployment's workspace, otherwise once it is connected to the bot's
+   * space, or by them from another of their spaces. A workspace has one connection, so theirs
+   * elsewhere cannot be made again here.
+   */
+  private async target({ spaceId, userId }: Pick<Actor, "userId" | "spaceId">, botId: string) {
     const bot = await this.prisma.bot.findFirst({
       where: { id: botId, spaceId, archivedAt: null },
       select: { id: true, userId: true, spaceId: true, name: true, description: true, color: true },
     });
     if (!bot) throw new IsolationError("Bot not found");
     const workspace = await this.manager.workspace();
-    // The manager's workspace must already be this space's: one deployment's manager must not
-    // let another space put apps into someone else's workspace.
-    const connected = await this.prisma.messagingInstallation.findFirst({
-      where: { provider: this.provider, workspaceId: workspace.id, appKey: "", spaceId },
-      select: { id: true },
+    if (this.options.allSpaces) return { bot, workspace, connected: true };
+    const connection = await this.prisma.messagingInstallation.findFirst({
+      where: { provider: this.provider, workspaceId: workspace.id, appKey: "" },
+      select: { spaceId: true, userId: true },
     });
-    if (!connected)
+    // One deployment's manager must not let a space put apps into someone else's workspace.
+    if (connection && connection.spaceId !== spaceId && connection.userId !== userId)
       throw new OwnAppRefusedError(
-        "UNPROCESSABLE_CONTENT",
-        "Connect this space to the Slack workspace first",
+        "FORBIDDEN",
+        `Someone else connected ${workspace.name} from another space, so only they can add agents to it`,
       );
-    return { bot, workspace };
+    return { bot, workspace, connected: connection !== null };
   }
 
   private async setUp(
@@ -169,13 +210,11 @@ export class MessagingOwnApps implements MessagingOwnAgents {
       id: string;
       userId: string;
       spaceId: string;
-      name: string;
-      description: string;
       color: string;
     },
     workspace: { id: string; name: string },
+    profile: OwnAppProfile,
   ) {
-    const profile = { name: bot.name, description: bot.description };
     const key = { provider_botId: { provider: this.provider, botId: bot.id } };
     let app = await this.prisma.messagingApp.upsert({
       where: key,
@@ -225,6 +264,7 @@ export class MessagingOwnApps implements MessagingOwnAgents {
         workspaceId: workspace.id,
         workspaceName: workspace.name,
         credential: install.credential,
+        ownerMemberId: await this.ownerMember(bot.userId, install.credential),
         bot,
       });
     }
@@ -244,6 +284,20 @@ export class MessagingOwnApps implements MessagingOwnAgents {
           data: { iconSetAt: new Date() },
         });
     }
+  }
+
+  /** The bot's owner in the workspace, by the address they proved is theirs. */
+  private async ownerMember(userId: string, credential: string): Promise<string | null> {
+    const owner = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, emailVerified: true },
+    });
+    if (!owner?.emailVerified) return null;
+    const member = await bestEffort(
+      "find own chat app owner",
+      this.manager.memberByEmail(credential, owner.email),
+    );
+    return member ?? null;
   }
 
   /** The bot's app goes from the platform too, which uninstalls it there. */

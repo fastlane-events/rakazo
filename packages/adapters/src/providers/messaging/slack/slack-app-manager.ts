@@ -14,6 +14,9 @@ const BOT_EVENTS = [
   "reaction_added",
 ];
 
+/** The shared app's scopes, plus finding the bot's owner among the workspace's members. */
+const OWN_APP_SCOPES = [...SLACK_BOT_SCOPES, "users:read.email"];
+
 type SlackResult = { ok?: boolean; error?: string } & Record<string, unknown>;
 
 /**
@@ -79,6 +82,17 @@ export class SlackAppManager implements OwnAppManager {
     return { workspaceId, credential };
   }
 
+  async handle(credential: string) {
+    const result = await this.call("auth.test", {}, credential);
+    return typeof result.user === "string" && result.user ? result.user : null;
+  }
+
+  async memberByEmail(credential: string, email: string) {
+    const result = await this.call("users.lookupByEmail", { email }, credential);
+    const id = (result.user as { id?: unknown } | undefined)?.id;
+    return typeof id === "string" && id ? id : null;
+  }
+
   async setIcon(appId: string, image: Blob) {
     const form = new FormData();
     form.set("app_id", appId);
@@ -106,7 +120,7 @@ export class SlackAppManager implements OwnAppManager {
       },
       oauth_config: {
         redirect_urls: [this.config.redirectUri],
-        scopes: { bot: SLACK_BOT_SCOPES },
+        scopes: { bot: OWN_APP_SCOPES },
       },
       settings: {
         ...(eventsForAppId
@@ -124,14 +138,18 @@ export class SlackAppManager implements OwnAppManager {
     };
   }
 
-  private call(method: string, args: Record<string, string>) {
-    return this.send(method, new URLSearchParams(args));
+  private call(method: string, args: Record<string, string>, token?: string) {
+    return this.send(method, new URLSearchParams(args), token);
   }
 
-  private async send(method: string, body: URLSearchParams | FormData): Promise<SlackResult> {
+  private async send(
+    method: string,
+    body: URLSearchParams | FormData,
+    token = this.config.managerToken,
+  ): Promise<SlackResult> {
     const response = await this.fetcher(`https://slack.com/api/${method}`, {
       method: "POST",
-      headers: { authorization: `Bearer ${this.config.managerToken}` },
+      headers: { authorization: `Bearer ${token}` },
       body,
       signal: AbortSignal.timeout(20_000),
     });

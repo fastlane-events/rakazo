@@ -21,6 +21,8 @@ export function installedMessaging(
     inboundOrigin?: string;
     /** A Slack manager app's user token: bots can then get Slack apps of their own. */
     slackManagerUserToken?: string;
+    /** Every space on this server may add agents to the manager app's workspace. */
+    slackManagerAllSpaces?: boolean;
     /** The deployment key that seals bots' own apps' secrets. */
     encryptionKey?: string;
   },
@@ -67,6 +69,7 @@ export function installedMessaging(
             ).toString(),
           }),
           appSeal,
+          { allSpaces: config.slackManagerAllSpaces ?? false },
         )
       : undefined;
   installations.ownApps = ownApps;

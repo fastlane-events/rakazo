@@ -380,7 +380,13 @@ clicks through Slack's OAuth.
 2. Set `SLACK_MANAGER_USER_TOKEN` to that token on the API and worker, beside the OAuth settings
    above. The feature stays off without it.
 3. Connect the workspace to the space through the usual Slack app first. Rakazo only makes apps
-   in the manager's workspace, and only for a space that workspace is connected to.
+   in the manager's workspace, and only for a space that workspace is connected to, or for another
+   space of the person who connected it. Someone who asks a bot before this step gets the link to
+   connect it in chat.
+
+When everyone on your server belongs to that one Slack workspace, set `SLACK_MANAGER_ALL_SPACES=true`
+on the API and worker and skip step 3: the owner of any space can then add its bots, with nothing to
+connect first. Leave it off when people from outside the workspace can sign in.
 
 Then the space owner can ask a bot in chat to join Slack as its own agent. The bot calls
 `join_slack`, which shows an approval card whatever the space's approval setting; the setup runs

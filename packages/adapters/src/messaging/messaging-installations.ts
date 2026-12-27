@@ -43,7 +43,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
   }
 
   /** Without a chosen bot, the workspace answers as the user's first bot in the current space. */
-  async start(actor: Actor, botId?: string): Promise<string> {
+  async start(actor: Pick<Actor, "userId" | "spaceId">, botId?: string): Promise<string> {
     const bot = botId
       ? await this.prisma.bot.findFirst({
           where: { id: botId, spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
@@ -70,7 +70,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
     return this.provider.authorizeUrl(state);
   }
 
-  private defaultBot(actor: Actor) {
+  private defaultBot(actor: Pick<Actor, "userId" | "spaceId">) {
     return runAsSystem("resolve default messaging bot", () =>
       this.prisma.bot.findFirst({
         where: { spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
@@ -415,14 +415,15 @@ export class MessagingInstallations implements MessagingInstallationStore {
 
   /**
    * Saves a bot's own app's installation, made without an OAuth visit, as the bot's owner's. The
-   * owner's own address in the workspace, when the space's connection knows it, keeps their memory
-   * and notes theirs there too.
+   * owner's own address in the workspace, from their connection or the member found for them, keeps
+   * their memory and notes theirs there too.
    */
   async installOwnApp(input: {
     appKey: string;
     workspaceId: string;
     workspaceName: string;
     credential: string;
+    ownerMemberId: string | null;
     bot: { id: string; spaceId: string; userId: string };
   }): Promise<void> {
     const { appKey, workspaceId, workspaceName, bot } = input;
@@ -432,7 +433,10 @@ export class MessagingInstallations implements MessagingInstallationStore {
       where: { provider_workspaceId_appKey: { provider, workspaceId, appKey: "" } },
       select: { userId: true, ownerAddress: true },
     });
-    const ownerAddress = connection?.userId === bot.userId ? connection.ownerAddress : null;
+    const connected = connection?.userId === bot.userId ? connection.ownerAddress : null;
+    const ownerAddress =
+      connected ??
+      (input.ownerMemberId ? installationSenderAddress(workspaceId, input.ownerMemberId) : null);
     const sealed = await this.secrets.put(
       input.credential,
       {

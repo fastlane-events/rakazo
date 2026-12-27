@@ -785,19 +785,30 @@ export interface VoiceProvider {
  * orchestration never sees platform wire formats. Webhook verification and
  * payload translation live behind handleWebhook, per platform.
  */
+/** How a bot introduces itself in the chat workspace; its own name and description by default. */
+export interface OwnAgentProfile {
+  name?: string;
+  description?: string;
+}
+
 /** Adds a bot to its chat workspace as an agent of its own, with its own name and picture. */
 export interface MessagingOwnAgents {
   /**
-   * What adding the bot would do, for its approval card. Refuses anyone but the space owner, a
-   * workspace not connected to the space, and a bot that is already there.
+   * What adding the bot would do, for its approval card, or where the person connects the
+   * workspace when nobody has yet. Refuses anyone but the space owner, a workspace someone else
+   * connected elsewhere, and a bot that is already there.
    */
   preview(
     spaceId: string,
     botId: string,
     userId: string,
-  ): Promise<{ botName: string; workspaceName: string }>;
-  /** Adds the bot, as the space owner who approved it. */
-  give(actor: { userId: string; spaceId: string }, botId: string): Promise<void>;
+  ): Promise<{ botName: string; workspaceName: string } | { connectUrl: string }>;
+  /** Adds the bot, as the space owner who approved it; `handle` is what people mention it by. */
+  give(
+    actor: { userId: string; spaceId: string },
+    botId: string,
+    profile?: OwnAgentProfile,
+  ): Promise<{ handle: string | null }>;
 }
 
 /** A channel of a bot's chat workspace, as the bot's connection sees it. */

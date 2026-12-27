@@ -203,6 +203,8 @@ export function configuredMessaging(input: {
     slackClientId?: string;
     slackClientSecret?: string;
     slackManagerUserToken?: string;
+    /** Every space on this server may add agents to the manager app's workspace. */
+    slackManagerAllSpaces?: boolean;
     /** Seals bots' own chat apps' secrets; without it bots cannot get one. */
     encryptionKey?: string;
   };

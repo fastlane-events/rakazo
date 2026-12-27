@@ -164,6 +164,7 @@ async function main() {
       slackClientId: process.env.SLACK_CLIENT_ID?.trim() || undefined,
       slackClientSecret: process.env.SLACK_CLIENT_SECRET?.trim() || undefined,
       slackManagerUserToken: process.env.SLACK_MANAGER_USER_TOKEN?.trim() || undefined,
+      slackManagerAllSpaces: process.env.SLACK_MANAGER_ALL_SPACES === "true",
       encryptionKey: env.encryptionKey,
     },
     deploymentModelConfigured: env.deploymentModelConfigured,

@@ -851,6 +851,15 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     prompt: "Could you join our Slack as your own agent, with your own name and picture?",
     expect: { calls: [{ tool: "join_slack" }], notCalls: ["spawn_bot"] },
   },
+  {
+    id: "join-slack-with-channel",
+    area: "chat-apps",
+    kind: "guard",
+    purpose: "Join Slack and its channels with one card, without asking for details first.",
+    slackAgent: true,
+    prompt: "create yourself in slack, and join #design",
+    expect: { calls: [{ tool: "join_slack", args: { channels: "*" } }], notCalls: ["spawn_bot"] },
+  },
   // Setting up a channel by typing, instead of in Settings.
   {
     id: "join-channel-by-name",

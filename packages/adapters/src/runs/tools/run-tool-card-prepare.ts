@@ -21,7 +21,7 @@ export async function prepareCardTool(
   { args: Record<string, unknown>; summary: FleetCardSummary | undefined } | { error: string }
 > {
   if (name === "place_call") return preparePlaceCall(ctx, args);
-  if (name === "join_slack") return prepareJoinSlack(ctx);
+  if (name === "join_slack") return prepareJoinSlack(ctx, args);
   const prepared = await prepareSetChannel(ctx, args);
   if ("error" in prepared) return prepared;
   request.heldForApproval = prepared.heldForApproval;

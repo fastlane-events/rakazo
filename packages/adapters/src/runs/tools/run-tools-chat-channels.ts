@@ -42,17 +42,18 @@ const SetChannelRequest = z.object({
   approvedByUserId: z.string().optional(),
 });
 
-function channelLabel(name: string): string {
+export function channelLabel(name: string): string {
   return `#${name.replace(/^#/, "")}`;
 }
 
-function inviteHint(ctx: RunContext, name: string): string {
-  return `ask someone in ${channelLabel(name)} to type /invite @${ctx.bot.name} there`;
+function inviteHint(ctx: RunContext, name: string, handle = ctx.bot.name): string {
+  return `ask someone in ${channelLabel(name)} to type /invite @${handle} there`;
 }
 
 async function findChannel(
   ctx: RunContext,
   name: string,
+  handle?: string,
 ): Promise<{ channel: BotChatChannel } | { error: string }> {
   const channels = ctx.deps.messaging?.channels;
   if (!channels)
@@ -61,7 +62,7 @@ async function findChannel(
   if (channel) return { channel };
   return refusal(
     "chat_channel_not_found",
-    `I can't see ${channelLabel(name)}. If it is private, ${inviteHint(ctx, name)}; otherwise check its name.`,
+    `I can't see ${channelLabel(name)}. If it is private, ${inviteHint(ctx, name, handle)}; otherwise check its name.`,
   );
 }
 
@@ -163,27 +164,37 @@ function storedRequest(call: ToolCall): z.infer<typeof SetChannelRequest> | unde
   return parsed.success ? parsed.data : undefined;
 }
 
+/** Joins a public channel by name; a private one, or one it can't see, says who has to invite it. */
+export async function joinChannel(
+  ctx: RunContext,
+  name: string,
+  handle?: string,
+): Promise<{ joined: true; channel: string; already?: true } | { error: string }> {
+  const found = await findChannel(ctx, name, handle);
+  if ("error" in found) return found;
+  const { channel } = found;
+  const label = channelLabel(channel.name);
+  if (channel.isMember) return { joined: true, channel: label, already: true };
+  if (channel.isPrivate)
+    return {
+      error: `${label} is private, so I can't join it myself: ${inviteHint(ctx, channel.name, handle)}.`,
+    };
+  const joined = await ctx.deps.messaging!.channels!.join(channel);
+  if (joined === "needs_reconnect")
+    return {
+      error: `This chat connection can't join channels yet. Reconnect it in Settings → Messaging, or ${inviteHint(ctx, channel.name, handle)}.`,
+    };
+  return { joined: true, channel: label };
+}
+
 export const chatChannelTools: ToolHandlers = {
   async join_channel(ctx, call) {
     const name = typeof call.args.channel === "string" ? call.args.channel : "";
     if (!name.trim()) return call.finish({ error: "Say which channel to join." });
-    const found = await findChannel(ctx, name);
-    if ("error" in found) return call.finish(found);
-    const { channel } = found;
-    const label = channelLabel(channel.name);
-    if (channel.isMember) return call.finish({ joined: true, channel: label, already: true });
-    if (channel.isPrivate)
-      return call.finish({
-        error: `${label} is private, so I can't join it myself: ${inviteHint(ctx, channel.name)}.`,
-      });
-    const joined = await ctx.deps.messaging!.channels!.join(channel);
-    if (joined === "needs_reconnect")
-      return call.finish({
-        error: `This chat connection can't join channels yet. Reconnect it in Settings → Messaging, or ${inviteHint(ctx, channel.name)}.`,
-      });
+    const result = await joinChannel(ctx, name);
+    if ("error" in result || result.already) return call.finish(result);
     return call.finish({
-      joined: true,
-      channel: label,
+      ...result,
       next: "Tell them you are in the channel now. You reply there as the channel's settings say; they can change that by asking you.",
     });
   },

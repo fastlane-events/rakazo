@@ -120,7 +120,7 @@ export async function runTrial(
   if (scenario.slackAgent)
     messaging.ownAgents = {
       preview: async () => ({ botName: "Assistant", workspaceName: "Northwind" }),
-      give: async () => undefined,
+      give: async () => ({ handle: "assistant" }),
     };
   // The workspace has a public #design the bot is not in yet; joining it succeeds.
   if (scenario.slackAgent)

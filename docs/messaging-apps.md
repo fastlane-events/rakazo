@@ -65,9 +65,10 @@ workspace or linked its DMs. It answers anyone else in the workspace, including 
 apps, the way it answers a group chat.
 
 When your server operator has set it up, a bot can join Slack **as its own agent**, with its own
-name and picture. Ask it in chat, for example "join Slack as your own agent": it shows a card
-saying what will happen, and once a space owner approves it, the agent is live and tells you how
-to invite it to a channel (`/invite @name`). If it is already there, it says so. A space owner can also do it from Settings: open the
+name and picture. Ask it in chat, for example "create yourself in Slack and join #design": it shows
+one card with its name there, its description and the channels it will join. Once a space owner
+approves it, the agent is live and tells you its handle; a private channel still needs
+`/invite @handle`. If Slack isn't connected yet, it gives you a link to connect it first. If it is already there, it says so. A space owner can also do it from Settings: open the
 workspace's menu and choose **Add _bot_ to Slack as its own agent**. The agent answers only as
 that bot, in channels it is invited to and in direct messages from anyone in the workspace.
 **Remove _bot_ from Slack** takes it out again. Only the space owner can add an agent: when
