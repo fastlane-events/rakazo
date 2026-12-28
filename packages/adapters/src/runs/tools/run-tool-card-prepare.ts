@@ -2,6 +2,7 @@ import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { prepareSetChannel } from "./run-tools-chat-channels.js";
+import { prepareMessageColleague } from "./run-tools-colleagues.js";
 import { prepareJoinSlack } from "./run-tools-join-slack.js";
 import { preparePlaceCall } from "./run-tools-phone-calls.js";
 
@@ -10,6 +11,7 @@ export const CARD_PREPARED_TOOLS: ReadonlySet<string> = new Set([
   "place_call",
   "join_slack",
   "set_channel_behavior",
+  "message_colleague",
 ]);
 
 export async function prepareCardTool(
@@ -22,6 +24,11 @@ export async function prepareCardTool(
 > {
   if (name === "place_call") return preparePlaceCall(ctx, args);
   if (name === "join_slack") return prepareJoinSlack(ctx, args);
+  if (name === "message_colleague") {
+    const prepared = await prepareMessageColleague(ctx, args);
+    if (!("error" in prepared)) request.heldForApproval = prepared.heldForApproval;
+    return prepared;
+  }
   const prepared = await prepareSetChannel(ctx, args);
   if ("error" in prepared) return prepared;
   request.heldForApproval = prepared.heldForApproval;

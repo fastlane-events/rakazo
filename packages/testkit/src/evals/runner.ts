@@ -138,6 +138,17 @@ export async function runTrial(
             }
           : null,
       join: async () => "joined",
+      findPeople: async (_bot, name) =>
+        /killian/i.test(name) ? [{ id: "U-KILLIAN", name: "Killian" }] : [],
+      openDirect: async (_bot, person) => ({
+        provider: "slack",
+        workspaceId: "T-EVAL",
+        installationId: "eval-install",
+        id: `D-${person.id}`,
+        name: person.name,
+        isPrivate: true,
+        isMember: true,
+      }),
     };
   scenario.configure?.(services);
   const apps = scenario.apps?.(new Date()) ?? [];

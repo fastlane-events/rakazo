@@ -502,8 +502,8 @@ export class MessagingDelivery extends MessagingOutboundQueue {
   }
 
   /**
-   * A team-chat run's answer, in the thread its message came from: the reply, silence when an
-   * ambient run chose none, or a short failure notice. Taking the message from running to
+   * A team-chat run's answer, in the thread its message came from: the reply, silence when a
+   * run nobody mentioned the bot for chose none, or a short failure notice. Taking the message from running to
    * delivered and recording the reply commit together, so it is recorded once.
    */
   private async recordTeamChatReply(run: {
@@ -530,9 +530,10 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const reply =
       run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : undefined;
     const ambient = message.kind === "ambient";
+    const maySkip = ambient || message.kind === "follow_up";
     const body =
       run.status === "completed"
-        ? this.teamChatReplyText(reply, run, message.externalConversation.provider, ambient)
+        ? this.teamChatReplyText(reply, run, message.externalConversation.provider, maySkip)
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
@@ -577,7 +578,12 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       id: string;
       runId: string | null;
       replyThreadId: string | null;
-      externalConversation: { id: string; provider: string; conversationId: string };
+      externalConversation: {
+        id: string;
+        provider: string;
+        conversationId: string;
+        teamChatAmbientEnabled: boolean | null;
+      };
     };
   }): Promise<OutboundLane | undefined> {
     const message = run.externalMessage;
@@ -592,9 +598,11 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       orderBy: { seq: "asc" },
       select: { id: true, blocks: true },
     });
+    // Where only mentions count, a plain reply would not reach the bot.
+    const replyHere = conversation.teamChatAmbientEnabled !== false;
     const rows = waiting.flatMap((reply) => {
       const asks = storedMessageBlocks(reply).filter((block) => block.kind === "ask");
-      const body = extractText(asks, new Set(), { asks: true, appUrl });
+      const body = extractText(asks, new Set(), { asks: true, appUrl, replyHere });
       const key = `external-message:${message.id}:ask:${reply.id}`;
       return (body ? splitOutboundBody(outbound, body) : []).map((part, index) => ({
         idempotencyKey: index === 0 ? key : `${key}:${index + 1}`,
@@ -812,6 +820,7 @@ function extractText(
   linkedPages: ReadonlySet<string>,
   options: {
     asks?: boolean;
+    replyHere?: boolean;
     appUrl?: string | undefined;
     pageLink?: PageLinker | undefined;
   } = {},
@@ -824,7 +833,7 @@ function extractText(
           return [pageLinksAsTitles(block.text, options.pageLink)];
         if (block?.kind === "products") return productTextLines(block);
         if (options.asks && block?.kind === "ask") {
-          const ask = chatAppAskText(block as MessageBlock, options.appUrl);
+          const ask = chatAppAskText(block as MessageBlock, options.appUrl, options.replyHere);
           return ask ? [ask] : [];
         }
         if (options.asks && block?.kind === "computer") {

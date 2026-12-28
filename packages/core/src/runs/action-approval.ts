@@ -320,6 +320,9 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   // Only confirm the bot joined a channel, or the channel settings it saved.
   "join_channel",
   "set_channel_behavior",
+  // Only confirm what the bot itself sent.
+  "message_colleague",
+  "report_back",
   "delete_email",
   "end_call",
   "feedback",

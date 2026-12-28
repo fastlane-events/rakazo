@@ -42,6 +42,16 @@ export interface ChatChannelDirectory {
     name: string,
   ): Promise<{ id: string; name: string; isPrivate: boolean; isMember: boolean } | null>;
   join(channelId: string): Promise<"joined" | "needs_reconnect">;
+  /** People, never bots, whose name, username or id is `name`; else those with it as part of their name. */
+  findPeople(name: string): Promise<ChatPerson[]>;
+  /** The id of the direct conversation with a person, opened when there is none. */
+  openDirect(personId: string): Promise<string>;
+}
+
+/** A person in a chat workspace. */
+export interface ChatPerson {
+  id: string;
+  name: string;
 }
 
 /**

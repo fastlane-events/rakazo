@@ -39,6 +39,7 @@ import {
 } from "./run-tool-selection.js";
 import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
 import { chatChannelTools } from "./run-tools-chat-channels.js";
+import { colleagueTools } from "./run-tools-colleagues.js";
 import { computerTools, pageBrowserTool } from "./run-tools-computer.js";
 import { emailTools } from "./run-tools-email.js";
 import { feedbackTools } from "./run-tools-feedback.js";
@@ -95,6 +96,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(phoneCallTools),
   ...Object.entries(joinSlackTools),
   ...Object.entries(chatChannelTools),
+  ...Object.entries(colleagueTools),
   ...Object.entries(secretTools),
   ...Object.entries(fleetTools),
   ["user_computer_list", userComputerList],
@@ -302,7 +304,9 @@ async function dispatchTool(
     return refuse(refusal("phone_calls_unavailable", `${name} is not available in this run.`));
   }
   if (
-    (Object.hasOwn(joinSlackTools, name) || Object.hasOwn(chatChannelTools, name)) &&
+    [joinSlackTools, chatChannelTools, colleagueTools].some((tools) =>
+      Object.hasOwn(tools, name),
+    ) &&
     !ctx.tools.offered.some((tool) => tool.name === name)
   )
     return refuse(refusal("chat_setup_unavailable", `${name} is not available in this run.`));

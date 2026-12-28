@@ -210,7 +210,10 @@ function setup(
       findFirst: async ({ where }: FindArgs) =>
         state.botMissing ? null : (query([bot], { where })[0] ?? null),
     },
-    externalConversation: { upsert: upsertConversation },
+    externalConversation: {
+      upsert: upsertConversation,
+      findUnique: async ({ where }: FindArgs) => query(conversations, { where })[0] ?? null,
+    },
     externalMessage: {
       findUnique: async ({ where }: FindArgs) => query(externalRows(), { where })[0] ?? null,
       findFirst: async (args: FindArgs) => query(externalRows(), args)[0] ?? null,
@@ -415,6 +418,7 @@ describe("TeamChatBridge.receive", () => {
       botId: "bot-1",
       threadId: "thread-1",
       externalMessageId: expect.any(String),
+      kind: "mention",
       deferred: false,
     });
     const row = chat.row(target.externalMessageId);
@@ -492,6 +496,39 @@ describe("TeamChatBridge.receive", () => {
     expect(
       chat.jobs.get(`team_chat.ambient:${row.externalConversationId}`)?.availableAt?.getTime(),
     ).toBeGreaterThanOrEqual(before + DEBOUNCE_MS);
+  });
+
+  it("answers a person's reply in a thread it was mentioned in before, without a mention", async () => {
+    const chat = setup();
+    await chat.bridge.receive(inbound({ replyThreadId: "1700.1" }));
+    const reply = (eventId: string, fields: Partial<TeamChatInboundMessage> = {}) =>
+      chat.bridge.receive(
+        inbound({
+          eventId,
+          kind: "ambient",
+          replyThreadId: "1700.1",
+          content: "Ask them first",
+          ...fields,
+        }),
+      );
+
+    const followUp = await reply("Ev-2");
+    expect(followUp.kind).toBe("follow_up");
+    expect(chat.row(followUp.externalMessageId)?.status).toBe("running");
+    expect(chat.runSends().at(-1)?.prompt).toContain("Ask them first");
+    expect(chat.runSends().at(-1)?.prompt).toContain("does not mention you");
+
+    // Someone else's thread, another person's name, a bot and a reaction stay the channel's own.
+    for (const [index, fields] of [
+      { replyThreadId: "1800.1" },
+      { content: "@Grace can you look?" },
+      { content: "<@U-2> can you look?" },
+      { senderIsBot: true },
+      { isReaction: true },
+    ].entries()) {
+      const other = await reply(`Ev-other-${index}`, fields);
+      expect(other.kind).toBe("ambient");
+    }
   });
 
   it("records one row and starts one run for a repeated provider event", async () => {

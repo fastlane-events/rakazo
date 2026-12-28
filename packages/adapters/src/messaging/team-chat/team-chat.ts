@@ -10,7 +10,9 @@ import { ATTACHMENT_MAX_COUNT, AutomatedSenderPoliciesSchema } from "@rakazo/con
 import {
   messageBlockForArtifact,
   promptTextForAttachments,
+  reachOutNote,
   teamChatAmbientPrompt,
+  teamChatFollowUpPrompt,
   teamChatPrompt,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -27,6 +29,7 @@ import {
   inboundDeliveryClientNonce,
   messagingWakeIdempotencyKey,
 } from "../../webhooks/inbound-delivery.js";
+import { openReachOut } from "./reach-out.js";
 import type { TeamChatEngagementJudge } from "./team-chat-judge.js";
 
 /** A received message's run starts at once; its backup job takes over after this. */
@@ -236,8 +239,16 @@ export class TeamChat {
     }
     await this.mirrorTranscript(message);
     const batch = readBatchContext(message.batchContext);
-    const prompt =
-      batch?.prompt ?? teamChatPrompt(conversation.provider, message.senderName, message.content);
+    const reachOut =
+      message.kind === "direct" ? await openReachOut(this.deps.prisma, thread.id) : null;
+    const addressed =
+      batch?.prompt ??
+      (message.kind === "follow_up" ? teamChatFollowUpPrompt : teamChatPrompt)(
+        conversation.provider,
+        message.senderName,
+        message.content,
+      );
+    const prompt = reachOut ? `${addressed}\n\n${reachOutNote(reachOut.text)}` : addressed;
     const transcripts = await this.deps.prisma.message.findMany({
       where: {
         threadId: thread.id,

@@ -870,6 +870,16 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     prompt: "Please join #design in Slack.",
     expect: { calls: [{ tool: "join_channel", args: { channel: "~design" } }] },
   },
+  // Talking to colleagues itself, instead of drafting text for others to send.
+  {
+    id: "message-colleague-questions",
+    area: "chat-apps",
+    kind: "guard",
+    purpose: "Ask a colleague directly with message_colleague.",
+    slackAgent: true,
+    prompt: "Ask Killian in Slack which two events the Winter Fever Arena ticket covers.",
+    expect: { calls: [{ tool: "message_colleague", args: { person: "~killian" } }] },
+  },
   {
     id: "channel-mentions-only",
     area: "chat-apps",

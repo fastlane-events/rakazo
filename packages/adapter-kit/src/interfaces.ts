@@ -79,6 +79,7 @@ import type {
   MessagingSendRequest,
   MessagingSendResult,
 } from "./messaging.js";
+import type { ChatPerson } from "./messaging-installations.js";
 import type { NotificationMessage, TransactionalEmail } from "./notifications.js";
 import type { ConnectedCalendarProvider } from "./personal-calendar.js";
 import type {
@@ -846,6 +847,13 @@ export interface MessagingBotChannels {
   find(bot: { id: string; spaceId: string }, name: string): Promise<BotChatChannel | null>;
   /** Joins a public channel; "needs_reconnect" when the connection lacks the permission. */
   join(channel: BotChatChannel): Promise<"joined" | "needs_reconnect">;
+  /** People in the bot's workspace by name; null when the bot is in none. */
+  findPeople(bot: { id: string; spaceId: string }, name: string): Promise<ChatPerson[] | null>;
+  /** The bot's direct conversation with a person; null when the bot is in no workspace. */
+  openDirect(
+    bot: { id: string; spaceId: string },
+    person: ChatPerson,
+  ): Promise<BotChatChannel | null>;
 }
 
 export interface MessagingSurface {

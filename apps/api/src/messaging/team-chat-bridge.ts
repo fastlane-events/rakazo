@@ -31,6 +31,9 @@ export interface TeamChatBridgeDeps {
   acknowledge?: MessagingReceipts["acknowledge"];
 }
 
+/** A person or group mentioned in a message, as Slack ids or as plain "@name" text. */
+const MENTIONS_SOMEONE = /<[@!]|(^|[\s(])@[\p{L}\p{N}]/u;
+
 type TargetBot = { id: string; spaceId: string; userId: string };
 
 export type TeamChatInboundTarget = {
@@ -39,6 +42,8 @@ export type TeamChatInboundTarget = {
   botId: string;
   threadId: string;
   externalMessageId: string;
+  /** As recorded: an ambient reply in the bot's own thread is a `follow_up`. */
+  kind: string;
   /** Routine routing owns the message until it settles or its time runs out. */
   deferred: boolean;
 };
@@ -70,13 +75,14 @@ export class TeamChatBridge {
   }
 
   async receive(
-    message: TeamChatInboundMessage,
+    received: TeamChatInboundMessage,
     options: { defer?: boolean } = {},
   ): Promise<TeamChatInboundTarget> {
-    if (this.deps.workspaceId && message.workspaceId !== this.deps.workspaceId)
+    if (this.deps.workspaceId && received.workspaceId !== this.deps.workspaceId)
       throw new Error("Messaging workspace mismatch");
     if (this.deps.isAvailable && !(await this.deps.isAvailable()))
       throw new Error("Messaging workspace unavailable");
+    const message = await this.asFollowUp(received);
     await this.backfillThreadHistory(message);
     const conversation = await this.upsertConversation(message);
     const status = options.defer
@@ -106,8 +112,45 @@ export class TeamChatBridge {
       botId: conversation.botId,
       threadId: conversation.thread.id,
       externalMessageId: recorded.id,
+      kind: recorded.kind,
       deferred: recorded.status === "deferred",
     };
+  }
+
+  /**
+   * A person's reply in a thread where the bot was addressed before is for the bot too, unless it
+   * mentions someone or the channel is set to mentions only. The thread is looked up across the
+   * bot's connections to the workspace, so one that was made again still knows its threads.
+   */
+  private async asFollowUp(message: TeamChatInboundMessage): Promise<TeamChatInboundMessage> {
+    if (
+      message.kind !== "ambient" ||
+      !message.replyThreadId ||
+      message.senderIsBot ||
+      message.isReaction ||
+      MENTIONS_SOMEONE.test(message.content)
+    )
+      return message;
+    const { id: botId, spaceId } = await this.loadTarget();
+    const workspace = { provider: this.deps.providerId, workspaceId: message.workspaceId };
+    const [addressed, conversation] = await Promise.all([
+      this.deps.prisma.externalMessage.findFirst({
+        where: {
+          replyThreadId: message.replyThreadId,
+          kind: { in: ["mention", "follow_up"] },
+          externalConversation: { ...workspace, botId, spaceId },
+        },
+        select: { id: true },
+      }),
+      this.deps.prisma.externalConversation.findUnique({
+        where: {
+          provider_workspaceId_externalKey: { ...workspace, externalKey: message.conversationKey },
+        },
+        select: { teamChatAmbientEnabled: true },
+      }),
+    ]);
+    if (!addressed || conversation?.teamChatAmbientEnabled === false) return message;
+    return { ...message, kind: "follow_up" };
   }
 
   /**

@@ -45,7 +45,12 @@ import { USER_COMPUTER_SCREEN_TOOLS, USER_COMPUTER_TOOLS } from "./run-tools-use
  * person who may approve it.
  */
 const JOIN_SLACK_TRIGGERS: ReadonlySet<string> = new Set(PERSON_RUN_TRIGGERS);
-const CHAT_CHANNEL_TOOLS: ReadonlySet<string> = new Set(["join_channel", "set_channel_behavior"]);
+const CHAT_CHANNEL_TOOLS: ReadonlySet<string> = new Set([
+  "join_channel",
+  "set_channel_behavior",
+  "message_colleague",
+  "report_back",
+]);
 export const READ_ONLY_AGENT_TOOLS = new Set([
   "computer_observe",
   "list_files",

@@ -3,6 +3,7 @@ import { TAKEOVER_COMPUTER_PENDING_STATE } from "../threads/thread-message-updat
 import {
   CHAT_APP_ASK_NOTE,
   CHAT_APP_TAKEOVER_NOTE,
+  CHAT_THREAD_ASK_NOTE,
   chatAppAskText,
   chatAppTakeoverText,
 } from "./chat-app-asks.js";
@@ -60,6 +61,14 @@ describe("chatAppAskText", () => {
     expect(chatAppAskText({ kind: "ask", text: "Which day?", status: "pending" }, appUrl)).toBe(
       `Which day?\nAnswer in the app: ${appUrl}`,
     );
+  });
+
+  it("asks for a reply in the thread where one reaches the bot, except for approvals", () => {
+    const appUrl = "https://app.example.test/app/bot-1";
+    const question = { kind: "ask", text: "Which day?", status: "pending" } as const;
+    expect(chatAppAskText(question, appUrl, true)).toBe(`Which day?\n${CHAT_THREAD_ASK_NOTE}`);
+    const approval = { ...question, text: "Delete it?", approvalEffectId: "effect-1" };
+    expect(chatAppAskText(approval, appUrl, true)).toBe(`Delete it?\nAnswer in the app: ${appUrl}`);
   });
 
   it("adds nothing for an answered question or another block", () => {

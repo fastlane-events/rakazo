@@ -53,9 +53,9 @@ export function createTeamChatInboundHandler(
         getLogger().info("messaging inbound dropped", { reason: "space being deleted" });
         return;
       }
-      await teamChat.routeToAgent(target.externalMessageId, mapped.kind);
+      await teamChat.routeToAgent(target.externalMessageId, target.kind);
       throw error;
     }
-    if (!woken) await teamChat.routeToAgent(target.externalMessageId, mapped.kind);
+    if (!woken) await teamChat.routeToAgent(target.externalMessageId, target.kind);
   };
 }

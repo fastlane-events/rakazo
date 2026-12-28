@@ -36,6 +36,7 @@ export function toTeamChatInbound(event: MessagingInboundMessage): TeamChatInbou
     senderId: event.from,
     senderName: event.fromLabel?.trim() || event.from,
     senderIsBot: event.senderIsBot,
+    ...(event.isReaction ? { isReaction: true } : {}),
     content,
     ...(event.attachments?.length ? { attachments: event.attachments } : {}),
   };

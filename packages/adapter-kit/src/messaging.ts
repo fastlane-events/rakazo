@@ -54,7 +54,8 @@ export interface MessagingSendResult {
 }
 
 /** Provider-neutral inbound message after platform webhook parsing. */
-export type TeamChatMessageKind = "direct" | "mention" | "ambient";
+/** `follow_up` is a reply without a mention in a thread the bot already takes part in. */
+export type TeamChatMessageKind = "direct" | "mention" | "ambient" | "follow_up";
 
 export interface MessagingInboundMessage {
   type: "message";
@@ -139,6 +140,7 @@ export interface TeamChatInboundMessage {
   senderId: string;
   senderName: string;
   senderIsBot?: boolean;
+  isReaction?: boolean;
   content: string;
   attachments?: MessagingInboundAttachment[];
 }

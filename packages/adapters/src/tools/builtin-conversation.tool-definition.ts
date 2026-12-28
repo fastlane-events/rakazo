@@ -432,6 +432,42 @@ export const conversationTools: ConnectorTool[] = [
     },
   },
   {
+    name: "message_colleague",
+    description:
+      "Write to a colleague in the chat workspace yourself, as a direct message from you: to ask for facts, files or a decision your work needs, or to tell them something. Use it whenever someone asks you to message, ask or check with a person, instead of drafting text for others to send or using someone's connected account. Their answer wakes you there, and what you learn comes back to this chat.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        person: {
+          type: "string",
+          description: "Their name as people use it, or the id from an earlier result.",
+        },
+        message: {
+          type: "string",
+          description:
+            "The whole message, in the language you use with them: who it is for or why you ask, then your questions, numbered when there are several. Nothing private they don't need.",
+        },
+      },
+      required: ["person", "message"],
+    },
+  },
+  {
+    name: "report_back",
+    description:
+      "In a direct chat with a colleague you wrote to first: take their answer to the chat you asked it for, once you have what that chat needs.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        report: {
+          type: "string",
+          description:
+            "Everything they said that the other chat needs, complete and in their terms.",
+        },
+      },
+      required: ["report"],
+    },
+  },
+  {
     name: "remember",
     // Read lazily: the limit comes from process.env, which may be filled after import.
     get description() {

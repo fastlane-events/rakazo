@@ -2,6 +2,8 @@ import { toolRequiresApproval, toolResultTaintsRun } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { selectBuiltinToolsForRun } from "./run-tool-selection.js";
 
+const CHANNEL_TOOLS = ["join_channel", "set_channel_behavior", "message_colleague", "report_back"];
+
 describe("chat channel tools", () => {
   it("are offered to people talking to the bot where channels can be found", () => {
     const offered = (options: { chatChannels?: boolean; trigger?: string }) =>
@@ -14,9 +16,9 @@ describe("chat channel tools", () => {
         ...options,
       })
         .map((tool) => tool.name)
-        .filter((name) => name === "join_channel" || name === "set_channel_behavior");
-    expect(offered({ chatChannels: true })).toEqual(["join_channel", "set_channel_behavior"]);
-    expect(offered({ chatChannels: true, trigger: "messaging" })).toHaveLength(2);
+        .filter((name) => CHANNEL_TOOLS.includes(name));
+    expect(offered({ chatChannels: true })).toEqual(CHANNEL_TOOLS);
+    expect(offered({ chatChannels: true, trigger: "messaging" })).toHaveLength(4);
     expect(offered({})).toEqual([]);
     expect(offered({ chatChannels: true, trigger: "routine" })).toEqual([]);
   });

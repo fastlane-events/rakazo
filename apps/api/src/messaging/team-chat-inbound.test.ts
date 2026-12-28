@@ -45,8 +45,9 @@ function setup(options: { recordedDeferred?: boolean; paused?: boolean } = {}) {
   const bridge = {
     providerId: "slack",
     paused: vi.fn(async () => options.paused ?? false),
-    receive: vi.fn(async (_message: TeamChatInboundMessage, receive?: { defer?: boolean }) => ({
+    receive: vi.fn(async (message: TeamChatInboundMessage, receive?: { defer?: boolean }) => ({
       ...target,
+      kind: message.kind,
       deferred: options.recordedDeferred ?? Boolean(receive?.defer),
     })),
   };
@@ -105,7 +106,7 @@ describe("TeamChat routine routing", () => {
     // The wake nonce uses the bridge's provider, as the message's backup job looks it up.
     expect(routing.wake).toHaveBeenCalledExactlyOnceWith(
       chat.deps,
-      { ...chat.target, deferred: true },
+      { ...chat.target, kind: "mention", deferred: true },
       emulated,
       { deliveryProvider: "slack", externalMessageId: "external-1" },
     );

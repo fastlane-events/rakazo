@@ -1,4 +1,4 @@
-import type { ChatChannelDirectory } from "@rakazo/adapter-kit";
+import type { ChatChannelDirectory, ChatPerson } from "@rakazo/adapter-kit";
 import { readBoundedJsonResponse } from "@rakazo/core";
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
@@ -6,14 +6,23 @@ const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_PAGES = 10;
 
 type SlackChannel = { id?: unknown; name?: unknown; is_private?: unknown; is_member?: unknown };
+type SlackPerson = {
+  id?: unknown;
+  name?: unknown;
+  deleted?: unknown;
+  is_bot?: unknown;
+  profile?: { real_name?: unknown; display_name?: unknown };
+};
 type SlackResult = {
   ok?: boolean;
   error?: string;
   channels?: SlackChannel[];
+  members?: SlackPerson[];
+  channel?: { id?: unknown };
   response_metadata?: { next_cursor?: string };
 };
 
-/** A Slack workspace's channels through one bot token (`channels:read`, `groups:read`, `channels:join`). */
+/** A Slack workspace's channels through one bot token (`channels:read`, `groups:read`, `channels:join`, `users:read`, `im:write`). */
 export class SlackChannelDirectory implements ChatChannelDirectory {
   constructor(
     private readonly token: string,
@@ -56,6 +65,44 @@ export class SlackChannelDirectory implements ChatChannelDirectory {
       if (error instanceof SlackScopeError) return "needs_reconnect" as const;
       throw error;
     }
+  }
+
+  async findPeople(name: string) {
+    const wanted = name
+      .trim()
+      .replace(/^<?@|>$/g, "")
+      .toLowerCase();
+    if (!wanted) return [];
+    const exact: ChatPerson[] = [];
+    const partial: ChatPerson[] = [];
+    let cursor = "";
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const result = await this.call("users.list", {
+        limit: "200",
+        ...(cursor ? { cursor } : {}),
+      });
+      for (const { id, name: username, deleted, is_bot, profile } of result.members ?? []) {
+        // Slackbot is not marked as a bot.
+        if (deleted || is_bot || typeof id !== "string" || id === "USLACKBOT") continue;
+        const names = [profile?.real_name, profile?.display_name, username].filter(
+          (value): value is string => typeof value === "string" && value !== "",
+        );
+        const person = { id, name: names[0] ?? id };
+        const said = [id, ...names].map((value) => value.toLowerCase());
+        if (said.includes(wanted)) exact.push(person);
+        else if (said.some((value) => value.split(/[\s._-]+/).includes(wanted)))
+          partial.push(person);
+      }
+      cursor = result.response_metadata?.next_cursor ?? "";
+      if (!cursor) break;
+    }
+    return exact.length ? exact : partial;
+  }
+
+  async openDirect(personId: string) {
+    const { channel } = await this.call("conversations.open", { users: personId });
+    if (typeof channel?.id !== "string") throw new Error("Slack opened no direct conversation");
+    return channel.id;
   }
 
   private async call(method: string, args: Record<string, string>): Promise<SlackResult> {

@@ -1,5 +1,6 @@
 import type {
   BotChatChannel,
+  ChatPerson,
   MessagingBotChannels,
   MessagingInstallationStore,
   MessagingInstallProvider,
@@ -13,16 +14,37 @@ export class InstalledBotChannels implements MessagingBotChannels {
   ) {}
 
   async find(bot: { id: string; spaceId: string }, name: string): Promise<BotChatChannel | null> {
+    const connection = await this.connection(bot);
+    const channel = await connection?.directory.find(name);
+    return connection && channel ? { ...channel, ...connection.at } : null;
+  }
+
+  async findPeople(bot: { id: string; spaceId: string }, name: string) {
+    const connection = await this.connection(bot);
+    return connection ? connection.directory.findPeople(name) : null;
+  }
+
+  async openDirect(
+    bot: { id: string; spaceId: string },
+    person: ChatPerson,
+  ): Promise<BotChatChannel | null> {
+    const connection = await this.connection(bot);
+    if (!connection) return null;
+    const id = await connection.directory.openDirect(person.id);
+    return { id, name: person.name, isPrivate: true, isMember: true, ...connection.at };
+  }
+
+  private async connection(bot: { id: string; spaceId: string }) {
     if (!this.provider.channels || !this.store.forBot) return null;
     const installation = await this.store.forBot(this.provider.provider, bot);
-    if (!installation) return null;
-    const channel = await this.provider.channels(installation.credential).find(name);
-    return channel
+    return installation
       ? {
-          ...channel,
-          provider: installation.provider,
-          workspaceId: installation.workspaceId,
-          installationId: installation.id,
+          directory: this.provider.channels(installation.credential),
+          at: {
+            provider: installation.provider,
+            workspaceId: installation.workspaceId,
+            installationId: installation.id,
+          },
         }
       : null;
   }

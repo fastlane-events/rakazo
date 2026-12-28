@@ -81,6 +81,8 @@ export const BUILTIN_TOOL_NAMES = [
   "join_slack",
   "join_channel",
   "set_channel_behavior",
+  "message_colleague",
+  "report_back",
   "send_email",
   "save_memory",
   "recall_memory",

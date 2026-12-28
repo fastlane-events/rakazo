@@ -83,6 +83,15 @@ You can also set up channels by asking the bot in chat, instead of in a channel'
 - "In #design, a ✅ from Killian means approved" adds to that channel's **Instructions for this
   room**. Ask it to clear them to start over.
 
+Mention the bot to bring it into a thread. After that it reads every reply there as meant for it, so
+nobody has to mention it again; it stays out of messages that mention someone else, and of channels
+set to answer only when mentioned.
+
+The bot can also write to your colleagues itself. Ask it, in its chat or in Slack, to "ask Killian
+for the event photo": it sends Killian a direct message under its own name, asks on when something
+is missing, and brings the answer back to the chat where you asked. Your own request sends at once.
+When someone else's message leads to it, you approve the exact text on a card first.
+
 The member who connected the channel changes these at once, as in Settings. When anyone else asks,
 for example someone else in Slack, the bot shows a card that only that member can approve.
 The channel's bot and its automated-sender rules are still set in its **Settings**.
