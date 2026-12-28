@@ -58,6 +58,7 @@ import {
   materializeCurrentTurnFiles,
   materializeEarlierFiles,
   materializeRecentThreadFiles,
+  RECENT_THREAD_FILE_TURNS,
 } from "../../storage/thread-artifacts.js";
 import {
   currentTurnFilesInstruction,
@@ -89,7 +90,6 @@ import {
   runtimeFallbackModel,
 } from "../turn/run-model.js";
 import { runModelBackups, startRunModel } from "../turn/run-model-start.js";
-import { RECENT_TURN_IMAGE_TURNS } from "../turn/run-turn-images.js";
 import { refreshTakeoverContinuePlan } from "../turn/takeover-resume.js";
 import { historyReplaysOutsideContent, historyToolResults } from "../turn/tool-step-calls.js";
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
@@ -265,7 +265,7 @@ export async function prepareRunComputer(
     context,
     computerMode,
     skipMessageId: currentTurnMessage?.id,
-    maxTurns: RECENT_TURN_IMAGE_TURNS,
+    maxTurns: RECENT_THREAD_FILE_TURNS,
   };
   // Files from earlier messages that history tools surfaced this run.
   const earlierFiles = createEarlierFileQueue();

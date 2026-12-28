@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   chatAppConnectNote,
   isMessagingChannelRun,
+  ownChatMemberNote,
   sanitizeMessagingLabel,
   teamChatAmbientPrompt,
   teamChatPrompt,
@@ -28,6 +29,14 @@ describe("isMessagingChannelRun", () => {
 });
 
 describe("team chat prompts", () => {
+  it("tells a member of the workspace which channel its answer lands in", () => {
+    const channel = { id: "C-1", name: "marketing-post-approval" };
+    expect(ownChatMemberNote("Marketing", ["slack"], channel)).toContain(
+      "This chat is a thread in #marketing-post-approval (C-1)",
+    );
+    expect(ownChatMemberNote("Marketing", ["slack"])).not.toContain("This chat is a thread");
+  });
+
   it("attributes an external speaker without changing their message", () => {
     expect(teamChatPrompt("slack", "Ada Lovelace", "Review the launch plan")).toBe(
       "Slack message from Ada Lovelace:\n\nReview the launch plan",

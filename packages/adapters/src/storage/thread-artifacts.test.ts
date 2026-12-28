@@ -15,6 +15,7 @@ import {
   materializeCurrentTurnFiles,
   materializeEarlierFiles,
   materializeRecentThreadFiles,
+  RECENT_THREAD_FILE_TURNS,
 } from "./thread-artifacts.js";
 import {
   currentTurnFilesInstruction,
@@ -691,6 +692,28 @@ describe("recent thread files", () => {
       expect(files.map((file) => file.name)).toEqual(listed);
     },
   );
+
+  it("still lists the file a long chat thread started with", async () => {
+    const block = {
+      kind: "file" as const,
+      artifactId: "recap",
+      name: "recap.pdf",
+      mimeType: "application/pdf",
+      size: 3,
+    };
+    const turns = ["start", ...Array.from({ length: 40 }, (_, i) => `turn-${i}`)];
+    const files = await listRecentThreadFiles(
+      {
+        prisma: {
+          artifact: { findMany: vi.fn().mockResolvedValue([{ ...block, id: "recap" }]) },
+        } as unknown as PrismaClient,
+      },
+      turns.map((id) => ({ id, role: "user" })),
+      [{ id: "start", blocks: [block] }],
+      { context: { spaceId: "space" } as never, maxTurns: RECENT_THREAD_FILE_TURNS },
+    );
+    expect(files.map(({ path }) => path)).toEqual(["attachments/recap.pdf"]);
+  });
 
   it("copies attachments from earlier turns the run is answering, skipping unreadable ones", async () => {
     const findMany = vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>

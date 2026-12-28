@@ -3,7 +3,7 @@ import { CARD_TITLE_ESCAPED_CHARACTERS, redactSecrets } from "@rakazo/core";
 import { z } from "zod";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import {
-  openReachOut,
+  openReachOuts,
   recordReachOut,
   reportReachOut,
 } from "../../messaging/team-chat/reach-out.js";
@@ -127,20 +127,27 @@ export const colleagueTools: ToolHandlers = {
     const { deps, bot } = ctx;
     const report = typeof call.args.report === "string" ? call.args.report.trim() : "";
     if (!report) return call.finish({ error: "Say what you learned." });
-    const [reachOut, source] = await Promise.all([
-      openReachOut(deps.prisma, ctx.thread.id),
+    const [reachOuts, source] = await Promise.all([
+      openReachOuts(deps.prisma, ctx.thread.id),
       deps.prisma.externalMessage.findUnique({
         where: { runId: ctx.run.id },
         select: { senderId: true, senderName: true },
       }),
     ]);
-    if (!reachOut || !source)
+    if (!reachOuts.length || !source)
       return call.finish({ error: "Nothing is waiting for an answer from this chat." });
+    const number = call.args.question ?? (reachOuts.length === 1 ? 1 : undefined);
+    const reachOut = typeof number === "number" ? reachOuts[number - 1] : undefined;
+    if (!reachOut)
+      return call.finish({
+        error: `Say which question this answers, by its number:\n${reachOuts.map(({ text }, index) => `${index + 1}. "${text}"`).join("\n")}`,
+      });
     await reportReachOut(deps, {
       reachOut,
       bot: { id: bot.id, spaceId: bot.spaceId },
       colleague: { id: source.senderId, name: source.senderName },
       report: redactSecrets(report, ctx.secrets),
+      key: `${ctx.run.id}:${call.effectKey}`,
     });
     return call.finish({
       reported: true,

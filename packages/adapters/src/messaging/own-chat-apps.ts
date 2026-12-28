@@ -1,5 +1,7 @@
+import type { MessagingBotChannels } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 
 /** Apps through which a person's own account acts in a chat workspace, by chat provider. */
 const PERSONAL_APPS: Readonly<Record<string, RegExp>> = {
@@ -23,6 +25,34 @@ export async function ownChatProviders(
     }),
   );
   return [...new Set(rows.map(({ provider }) => provider))];
+}
+
+/**
+ * The channel this chat is in, by name. Chat apps send only its id, so the name is looked up; null
+ * outside a channel, or when the lookup fails, since a run goes on without it.
+ */
+export async function currentChatChannel(
+  prisma: PrismaClient,
+  channels: MessagingBotChannels,
+  bot: { id: string; spaceId: string },
+  threadId: string,
+): Promise<{ id: string; name: string } | null> {
+  const latest = await prisma.externalMessage.findFirst({
+    where: { externalConversation: { thread: { id: threadId } } },
+    orderBy: { createdAt: "desc" },
+    select: { kind: true, externalConversation: { select: { externalKey: true } } },
+  });
+  const [installation, id] = latest?.externalConversation.externalKey.split(":") ?? [];
+  if (!installation || !id || latest?.kind === "direct") return null;
+  try {
+    const channel = await channels.find(bot, id);
+    return channel && { id: channel.id, name: channel.name };
+  } catch (error) {
+    getLogger().warn("the chat's channel name was not found", {
+      reason: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
 }
 
 /**

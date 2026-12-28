@@ -82,6 +82,7 @@ export const BUILTIN_TOOL_NAMES = [
   "join_channel",
   "set_channel_behavior",
   "read_channel",
+  "open_channel_file",
   "post_to_channel",
   "message_colleague",
   "report_back",

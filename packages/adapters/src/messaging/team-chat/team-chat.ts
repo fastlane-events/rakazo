@@ -20,7 +20,6 @@ import {
   runAsSystem,
   SendClaimLostError,
   SpaceDeletionInProgressError,
-  storedMessageBlocks,
   teamChatRunClientNonce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -29,7 +28,7 @@ import {
   inboundDeliveryClientNonce,
   messagingWakeIdempotencyKey,
 } from "../../webhooks/inbound-delivery.js";
-import { openReachOut } from "./reach-out.js";
+import { fileBlocksOf, openReachOuts, reportedFiles } from "./reach-out.js";
 import type { TeamChatEngagementJudge } from "./team-chat-judge.js";
 
 /** A received message's run starts at once; its backup job takes over after this. */
@@ -239,8 +238,8 @@ export class TeamChat {
     }
     await this.mirrorTranscript(message);
     const batch = readBatchContext(message.batchContext);
-    const reachOut =
-      message.kind === "direct" ? await openReachOut(this.deps.prisma, thread.id) : null;
+    const reachOuts =
+      message.kind === "direct" ? await openReachOuts(this.deps.prisma, thread.id) : [];
     const addressed =
       batch?.prompt ??
       (message.kind === "follow_up" ? teamChatFollowUpPrompt : teamChatPrompt)(
@@ -248,7 +247,11 @@ export class TeamChat {
         message.senderName,
         message.content,
       );
-    const prompt = reachOut ? `${addressed}\n\n${reachOutNote(reachOut.text)}` : addressed;
+    const questions = reachOuts.map(({ text, reportedAt }) => ({
+      text,
+      reported: reportedAt !== null,
+    }));
+    const prompt = questions.length ? `${addressed}\n\n${reachOutNote(questions)}` : addressed;
     const transcripts = await this.deps.prisma.message.findMany({
       where: {
         threadId: thread.id,
@@ -259,13 +262,10 @@ export class TeamChat {
       select: { id: true, blocks: true },
       orderBy: { seq: "asc" },
     });
-    const fileBlocks = transcripts
-      .flatMap((transcript) =>
-        storedMessageBlocks(transcript).filter(
-          (block) => block.kind === "file" || block.kind === "image",
-        ),
-      )
-      .slice(-ATTACHMENT_MAX_COUNT);
+    const fileBlocks = [
+      ...transcripts.flatMap(fileBlocksOf).slice(-ATTACHMENT_MAX_COUNT),
+      ...(await reportedFiles(this.deps.prisma, conversation, batch?.fileMessageIds ?? [])),
+    ];
     const link = (runId: string) => ({ status: "running", runId });
     let sent: Awaited<ReturnType<TeamChatDeps["events"]["sendUserMessage"]>>;
     try {
@@ -733,7 +733,7 @@ export class TeamChat {
 
 function readBatchContext(
   value: string | null,
-): { prompt: string; messageIds: string[] } | undefined {
+): { prompt: string; messageIds: string[]; fileMessageIds?: string[] } | undefined {
   if (!value) return undefined;
   try {
     const batch: unknown = JSON.parse(value);
@@ -746,7 +746,13 @@ function readBatchContext(
       Array.isArray(batch.messageIds) &&
       batch.messageIds.every((id): id is string => typeof id === "string")
     )
-      return { prompt: batch.prompt, messageIds: batch.messageIds };
+      return {
+        prompt: batch.prompt,
+        messageIds: batch.messageIds,
+        ...("fileMessageIds" in batch && Array.isArray(batch.fileMessageIds)
+          ? { fileMessageIds: batch.fileMessageIds.filter((id) => typeof id === "string") }
+          : {}),
+      };
   } catch {
     // Previously persisted batches contain only the plain prompt.
   }

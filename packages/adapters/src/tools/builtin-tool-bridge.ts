@@ -69,6 +69,7 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "send_email",
   // Offered only to a bot in a chat workspace, which must see them to act there as itself.
   "read_channel",
+  "open_channel_file",
   "post_to_channel",
   "message_colleague",
   "report_back",

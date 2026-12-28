@@ -4,7 +4,13 @@ import { isDeferredTool } from "../../tools/builtin-tool-bridge.js";
 import { selectBuiltinToolsForRun } from "./run-tool-selection.js";
 
 const CHANNEL_TOOLS = ["join_channel", "set_channel_behavior"];
-const MEMBER_TOOLS = ["read_channel", "post_to_channel", "message_colleague", "report_back"];
+const MEMBER_TOOLS = [
+  "read_channel",
+  "open_channel_file",
+  "post_to_channel",
+  "message_colleague",
+  "report_back",
+];
 
 describe("chat channel tools", () => {
   it("are offered to people talking to the bot where channels can be found", () => {
@@ -38,6 +44,7 @@ describe("chat channel tools", () => {
 
   it("treats what people wrote in a channel as outside text", () => {
     expect(toolResultTaintsRun("read_channel")).toBe(true);
+    expect(toolResultTaintsRun("open_channel_file")).toBe(true);
     expect(toolResultTaintsRun("post_to_channel")).toBe(false);
   });
 

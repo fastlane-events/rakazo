@@ -44,6 +44,8 @@ export interface ChatChannelDirectory {
   join(channelId: string): Promise<"joined" | "needs_reconnect">;
   /** The latest messages, or a thread's, oldest first. */
   read(channelId: string, options: ChatReadOptions): Promise<ChatChannelMessage[]>;
+  /** A file shared in the channel; any other file is refused. */
+  file(channelId: string, fileId: string, options: ChatFileOptions): Promise<ChatFile>;
   post(channelId: string, message: ChatPost): Promise<ChatPosted>;
   /** People, never bots, whose name, username or id is `name`; else those with it as part of their name. */
   findPeople(name: string): Promise<ChatPerson[]>;
@@ -59,6 +61,8 @@ export interface MessagingBotChannels {
   join(channel: BotChatChannel): Promise<"joined" | "needs_reconnect">;
   /** A channel's latest messages, or a thread's, oldest first. */
   read(channel: BotChatChannel, options: ChatReadOptions): Promise<ChatChannelMessage[]>;
+  /** A file shared in that channel, by the id `read` gave; refused when it was not shared there. */
+  file(channel: BotChatChannel, fileId: string, options: ChatFileOptions): Promise<ChatFile>;
   /** Posts as the bot. */
   post(channel: BotChatChannel, message: ChatPost): Promise<ChatPosted>;
   /** People in the bot's workspace by name; null when the bot is in none. */
@@ -84,8 +88,18 @@ export interface ChatChannelMessage {
   from: string;
   text: string;
   reactions?: Array<{ name: string; people: string[] }>;
-  files?: string[];
+  files?: Array<{ id: string; name: string }>;
   replies?: number;
+}
+
+export interface ChatFileOptions {
+  maxBytes: number;
+  signal?: AbortSignal;
+}
+
+export interface ChatFile {
+  name: string;
+  content: Uint8Array;
 }
 
 export interface ChatPost {

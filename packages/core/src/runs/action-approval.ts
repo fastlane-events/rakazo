@@ -56,6 +56,7 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "message_user",
   "purchase_status",
   "read_channel",
+  "open_channel_file",
   "read_email",
   "read_file",
   "read_history",

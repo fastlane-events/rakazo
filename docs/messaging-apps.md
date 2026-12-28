@@ -89,11 +89,12 @@ set to answer only when mentioned.
 
 The bot can also write to your colleagues itself. Ask it, in its chat or in Slack, to "ask Killian
 for the event photo": it sends Killian a direct message under its own name, asks on when something
-is missing, and brings the answer back to the chat where you asked. Your own request sends at once.
+is missing, and brings the answer back to the chat where you asked. What Killian adds in the next two
+weeks, such as the photo itself, comes back there too. Your own request sends at once.
 When someone else's message leads to it, you approve the exact text on a card first.
 
 Once a bot is in Slack itself it is a member of its own. It reads channels and threads, sees who
-reacted, and posts messages and files under its own name, in its scheduled work too. It no longer
+reacted, opens files shared there, and posts messages and files under its own name, in its scheduled work too. It no longer
 gets anyone's personal Slack connection, even when one is connected: it can't write as you.
 
 The member who connected the channel changes these at once, as in Settings. When anyone else asks,

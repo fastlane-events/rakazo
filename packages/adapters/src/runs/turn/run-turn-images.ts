@@ -93,7 +93,7 @@ export async function loadCurrentTurnImages(
 }
 
 /** User turns whose attached images stay hydrated for the model. */
-export const RECENT_TURN_IMAGE_TURNS = 3;
+const RECENT_TURN_IMAGE_TURNS = 3;
 
 /** Total hydrated history image bytes, matching the per-attachment ceiling. */
 export const RECENT_TURN_IMAGE_BYTES = ATTACHMENT_MAX_BYTES;

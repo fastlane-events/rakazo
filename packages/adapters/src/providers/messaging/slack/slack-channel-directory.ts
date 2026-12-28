@@ -1,17 +1,20 @@
 import type {
   ChatChannelDirectory,
   ChatChannelMessage,
+  ChatFile,
+  ChatFileOptions,
   ChatPerson,
   ChatPost,
   ChatPosted,
   ChatReadOptions,
 } from "@rakazo/adapter-kit";
-import { readBoundedJsonResponse } from "@rakazo/core";
+import { deadlineSignal, readBoundedJsonResponse, readResponseWithin } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 /** 1000 channels a page; a workspace with more than 10,000 is searched no further. */
 const MAX_PAGES = 10;
+const FILE_TIMEOUT_MS = 120_000;
 
 type SlackChannel = { id?: unknown; name?: unknown; is_private?: unknown; is_member?: unknown };
 type SlackPerson = {
@@ -29,13 +32,27 @@ type SlackMessage = {
   bot_profile?: { name?: unknown };
   reply_count?: unknown;
   reactions?: Array<{ name?: unknown; users?: unknown[] }>;
-  files?: Array<{ name?: unknown; title?: unknown }>;
+  files?: SlackFile[];
+};
+type SlackFile = {
+  id?: unknown;
+  name?: unknown;
+  title?: unknown;
+  mimetype?: unknown;
+  size?: unknown;
+  is_external?: unknown;
+  url_private?: unknown;
+  url_private_download?: unknown;
+  channels?: unknown;
+  groups?: unknown;
+  ims?: unknown;
 };
 type SlackResult = {
   messages?: SlackMessage[];
   ts?: unknown;
   upload_url?: unknown;
   file_id?: unknown;
+  file?: SlackFile;
   ok?: boolean;
   error?: string;
   channels?: SlackChannel[];
@@ -142,6 +159,39 @@ export class SlackChannelDirectory implements ChatChannelDirectory {
     return all.length <= limit ? all : [...all.slice(0, 1), ...all.slice(1).slice(1 - limit)];
   }
 
+  async file(
+    channelId: string,
+    fileId: string,
+    { maxBytes, signal }: ChatFileOptions,
+  ): Promise<ChatFile> {
+    const { file } = await this.call("files.info", { file: fileId });
+    const sharedIn = [file?.channels, file?.groups, file?.ims].flatMap((ids) =>
+      Array.isArray(ids) ? ids : [],
+    );
+    // The token opens files of every channel the bot is in; only this one was asked for.
+    if (!file || !sharedIn.includes(channelId))
+      throw new Error("That file was not shared in this channel");
+    const name = fileName(file);
+    const address = file.url_private_download ?? file.url_private;
+    if (file.is_external === true)
+      throw new Error(`${name} is a link to a file kept elsewhere: ${String(file.url_private)}`);
+    if (typeof address !== "string") throw new Error(`Slack gave no download for ${name}`);
+    const tooLargeMessage = `${name} is larger than the ${maxBytes / (1024 * 1024)} MiB limit`;
+    if (typeof file.size === "number" && file.size > maxBytes) throw new Error(tooLargeMessage);
+    const deadline = deadlineSignal(FILE_TIMEOUT_MS, signal);
+    const response = await this.fetcher(onSlack(address), {
+      headers: { authorization: `Bearer ${this.token}` },
+      // A refused download redirects to a sign-in page, which must not pass for the file.
+      redirect: "error",
+      signal: deadline,
+    });
+    if (!response.ok) throw new Error(`Slack file download failed: ${response.status}`);
+    return {
+      name,
+      content: await readResponseWithin(response, { maxBytes, tooLargeMessage, signal: deadline }),
+    };
+  }
+
   async post(channelId: string, { text, thread, files }: ChatPost): Promise<ChatPosted> {
     const { ts } = await this.call("chat.postMessage", {
       channel: channelId,
@@ -170,10 +220,7 @@ export class SlackChannelDirectory implements ChatChannelDirectory {
       });
       if (typeof upload_url !== "string" || typeof file_id !== "string")
         throw new Error("Slack gave no place to upload to");
-      const { protocol, hostname } = new URL(upload_url);
-      if (protocol !== "https:" || !/(^|\.)slack\.com$/.test(hostname))
-        throw new Error("Slack gave an unexpected upload address");
-      const response = await this.fetcher(upload_url, {
+      const response = await this.fetcher(onSlack(upload_url), {
         method: "POST",
         body: Uint8Array.from(content),
         signal: AbortSignal.timeout(60_000),
@@ -229,6 +276,18 @@ export class SlackChannelDirectory implements ChatChannelDirectory {
   }
 }
 
+/** The address, only when it is Slack's own: the bot's token or files go nowhere else. */
+function onSlack(address: string): string {
+  const { protocol, hostname } = new URL(address);
+  if (protocol !== "https:" || !/(^|\.)slack\.com$/.test(hostname))
+    throw new Error("Slack gave an unexpected file address");
+  return address;
+}
+
+function fileName({ name, title }: SlackFile): string {
+  return String(name ?? title ?? "file");
+}
+
 /** A person's names, the one people know them by first. */
 function namesOf({ name, profile }: SlackPerson): string[] {
   return [profile?.real_name, profile?.display_name, name].filter(
@@ -261,7 +320,7 @@ function asMessage(
         }
       : {}),
     ...(files?.length
-      ? { files: files.map(({ name, title }) => String(name ?? title ?? "file")) }
+      ? { files: files.map((file) => ({ id: String(file.id), name: fileName(file) })) }
       : {}),
     ...(typeof reply_count === "number" && reply_count > 0 ? { replies: reply_count } : {}),
   };

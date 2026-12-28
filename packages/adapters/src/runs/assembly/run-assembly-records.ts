@@ -31,7 +31,11 @@ import {
   selectRunConnections,
 } from "../../integrations/connection-context.js";
 import { loadBotMessageContext } from "../../messaging/bot-messages.js";
-import { ownChatProviders, withoutPersonalChatApps } from "../../messaging/own-chat-apps.js";
+import {
+  currentChatChannel,
+  ownChatProviders,
+  withoutPersonalChatApps,
+} from "../../messaging/own-chat-apps.js";
 import { resolveMemberMainModel } from "../../models/model-roles.js";
 import {
   findConnectedModelCredential,
@@ -429,7 +433,12 @@ export async function connectRun(
     }
   }
   const connectedComposio = mergeConnectedPlugins(composioRows, liveSlugs);
-  const ownChats = deps.messaging?.channels ? await ownChatProviders(deps.prisma, bot) : [];
+  const chatChannels = deps.messaging?.channels;
+  const ownChats = chatChannels ? await ownChatProviders(deps.prisma, bot) : [];
+  const chatChannel =
+    chatChannels && ownChats.length > 0 && run.trigger === "messaging"
+      ? await currentChatChannel(deps.prisma, chatChannels, bot, thread.id)
+      : null;
   const connectedPlugins = withoutPersonalChatApps(
     selectRunConnections(
       storedConnections,
@@ -491,7 +500,7 @@ export async function connectRun(
     runAbortController,
     connectedPlugins,
     ownChats,
-    ownChatNote: ownChatMemberNote(bot.name, ownChats),
+    ownChatNote: ownChatMemberNote(bot.name, ownChats, chatChannel),
     context,
     memoryScope,
     semanticMemory,

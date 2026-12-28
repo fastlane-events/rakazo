@@ -55,6 +55,11 @@ describe("SlackChannelDirectory messages", () => {
         calls.push({ method: "upload", args: {} });
         return new Response("OK");
       }
+      if (url === "https://files.slack.com/download/1") {
+        const authorization = new Headers(init?.headers).get("authorization") ?? "";
+        calls.push({ method: "download", args: { authorization } });
+        return new Response(new Uint8Array([1, 2, 3]));
+      }
       const method = url.replace("https://slack.com/api/", "");
       calls.push({ method, args: Object.fromEntries(init?.body as URLSearchParams) });
       if (method === "users.list") return Response.json({ ok: true, members: MEMBERS });
@@ -73,7 +78,7 @@ describe("SlackChannelDirectory messages", () => {
             ts: "1700000001.000000",
             user: "U-4",
             text: "Draft",
-            files: [{ name: "draft.pdf" }],
+            files: [{ id: "F-1", name: "draft.pdf" }],
             reactions: [{ name: "white_check_mark", users: ["U-1"] }],
           },
         ],
@@ -85,7 +90,7 @@ describe("SlackChannelDirectory messages", () => {
         time: "2023-11-14T22:13:21.000Z",
         from: "Grace",
         text: "Draft",
-        files: ["draft.pdf"],
+        files: [{ id: "F-1", name: "draft.pdf" }],
         reactions: [{ name: "white_check_mark", people: ["Grace Hopper"] }],
       },
       {
@@ -125,6 +130,38 @@ describe("SlackChannelDirectory messages", () => {
       "files.completeUploadExternal",
     ]);
     expect(calls[3]?.args).toMatchObject({ channel_id: "C-1", thread_ts: "1700000009.000000" });
+  });
+
+  const shared = {
+    id: "F-1",
+    name: "recap.pdf",
+    size: 3,
+    channels: ["C-1"],
+    url_private_download: "https://files.slack.com/download/1",
+  };
+
+  it("opens a file shared in the channel", async () => {
+    const { calls, directory: channel } = slack({ "files.info": { ok: true, file: shared } });
+    await expect(channel.file("C-1", "F-1", { maxBytes: 10 })).resolves.toEqual({
+      name: "recap.pdf",
+      content: new Uint8Array([1, 2, 3]),
+    });
+    expect(calls.at(-1)).toEqual({
+      method: "download",
+      args: { authorization: "Bearer fake-token" },
+    });
+  });
+
+  it.each([
+    ["shared elsewhere", { channels: ["C-2"] }, "not shared in this channel"],
+    ["too large", { size: 11 }, "larger than"],
+    ["kept outside Slack", { is_external: true }, "kept elsewhere"],
+    ["at another host", { url_private_download: "https://files.example.test/1" }, "unexpected"],
+  ])("downloads nothing for a file %s", async (_case, change, message) => {
+    const file = { ...shared, ...change };
+    const { calls, directory: channel } = slack({ "files.info": { ok: true, file } });
+    await expect(channel.file("C-1", "F-1", { maxBytes: 10 })).rejects.toThrow(message);
+    expect(calls.map(({ method }) => method)).toEqual(["files.info"]);
   });
 
   it("says when only the files failed, and uploads to Slack alone", async () => {

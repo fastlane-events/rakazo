@@ -1,8 +1,10 @@
 import type { BotChatChannel, ChatPost } from "@rakazo/adapter-kit";
+import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
+import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import { recordOwnPost } from "../../messaging/team-chat/own-post.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { isRunTainted } from "../assembly/run-context.js";
@@ -31,6 +33,11 @@ const ReadInput = z.object({
   thread: MessageId.optional(),
   before: MessageId.optional(),
   limit: z.number().int().min(1).max(100).default(DEFAULT_READ_LIMIT),
+});
+
+const OpenFileInput = z.object({
+  channel: z.string().trim().min(1).max(200),
+  file: z.string().trim().min(1).max(100),
 });
 
 const PostInput = z.object({
@@ -110,6 +117,26 @@ async function askerMayRead(ctx: RunContext, channel: BotChatChannel): Promise<b
   return here !== null;
 }
 
+/** A channel the bot may read for whoever is asking. */
+async function readableChannel(ctx: RunContext, name: string) {
+  const found = await findChannel(ctx, name);
+  if ("error" in found) return found;
+  const label = channelLabel(found.channel.name);
+  if (!(await askerMayRead(ctx, found.channel)))
+    return {
+      error: `${label} is private, and the person asking may not be in it. Don't share what is in it.`,
+    };
+  if (!found.channel.isMember)
+    return { error: `You aren't in ${label} yet. Join it with join_channel first.` };
+  return { channel: found.channel, label };
+}
+
+/** The shared file's own name, kept to characters every shell and path takes. */
+function savedFilePath(id: string, name: string): string {
+  const plain = (value: string) => value.replace(/[^\p{L}\p{N}._-]+/gu, "_");
+  return `attachments/${plain(id)}-${plain(name).slice(-120)}`;
+}
+
 function storedPost(call: ToolCall) {
   const parsed = PostRequest.safeParse(call.applied?.effect.request ?? call.args);
   return parsed.success ? parsed.data : undefined;
@@ -121,18 +148,41 @@ export const ownChatTools: ToolHandlers = {
     if (!input.success)
       return call.finish({ error: input.error.issues[0]?.message ?? "Invalid request." });
     const { channel: name, ...options } = input.data;
-    const found = await findChannel(ctx, name);
-    if ("error" in found) return call.finish(found);
-    const { channel } = found;
-    const label = channelLabel(channel.name);
-    if (!(await askerMayRead(ctx, channel)))
+    const readable = await readableChannel(ctx, name);
+    if ("error" in readable) return call.finish(readable);
+    const messages = await ctx.deps.messaging!.channels!.read(readable.channel, options);
+    return call.finish({ channel: readable.label, messages });
+  },
+
+  async open_channel_file(ctx, call) {
+    const input = OpenFileInput.safeParse(call.args);
+    if (!input.success)
+      return call.finish({ error: input.error.issues[0]?.message ?? "Invalid request." });
+    if (ctx.computer.available === false)
+      return call.finish({ error: "no computer is configured for this bot" });
+    const readable = await readableChannel(ctx, input.data.channel);
+    if ("error" in readable) return call.finish(readable);
+    const { deps, bot, context } = ctx;
+    try {
+      const { name, content } = await deps.messaging!.channels!.file(
+        readable.channel,
+        input.data.file,
+        { maxBytes: deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES, signal: context.signal },
+      );
+      const path = savedFilePath(input.data.file, name);
+      ctx.computer.checkpoint.markDirty();
+      await deps.sandbox.writeFile(
+        await ctx.computer.get("tool", call.name),
+        { path: resolveBotWorkspacePath(ctx.computer.mode, bot.id, path), content },
+        context,
+      );
+      return call.finish({ name, path, size: content.byteLength });
+    } catch (error) {
+      if (context.signal.aborted) throw error;
       return call.finish({
-        error: `${label} is private, and the person asking may not be in it. Don't share what is in it.`,
+        error: error instanceof Error ? error.message : "The file could not be opened",
       });
-    if (!channel.isMember)
-      return call.finish({ error: `You aren't in ${label} yet. Join it with join_channel first.` });
-    const messages = await ctx.deps.messaging!.channels!.read(channel, options);
-    return call.finish({ channel: label, messages });
+    }
   },
 
   async post_to_channel(ctx, call) {

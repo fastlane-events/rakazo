@@ -49,6 +49,7 @@ const CHAT_CHANNEL_TOOLS: ReadonlySet<string> = new Set(["join_channel", "set_ch
 /** What a bot does as a member of a chat workspace; scheduled work and reports back do it too. */
 const OWN_CHAT_TOOLS: ReadonlySet<string> = new Set([
   "read_channel",
+  "open_channel_file",
   "post_to_channel",
   "message_colleague",
   "report_back",

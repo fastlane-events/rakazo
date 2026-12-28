@@ -260,6 +260,13 @@ async function materializeThreadFiles(
   return materialized;
 }
 
+/**
+ * How many user turns back a run still finds attached files. A chat app's thread mirrors every
+ * message as a turn, so the file a thread is about is often far more than a few turns old. The
+ * per-run file count still bounds what is copied.
+ */
+export const RECENT_THREAD_FILE_TURNS = 100;
+
 type RecentThreadFileDeps = Pick<
   Parameters<typeof materializeCurrentTurnFiles>[0],
   "prisma" | "maxUploadSizeBytes"

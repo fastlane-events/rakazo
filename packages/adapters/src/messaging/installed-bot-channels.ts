@@ -1,5 +1,6 @@
 import type {
   BotChatChannel,
+  ChatFileOptions,
   ChatPerson,
   ChatPost,
   ChatReadOptions,
@@ -57,6 +58,10 @@ export class InstalledBotChannels implements MessagingBotChannels {
 
   async read(channel: BotChatChannel, options: ChatReadOptions) {
     return (await this.directoryOf(channel)).read(channel.id, options);
+  }
+
+  async file(channel: BotChatChannel, fileId: string, options: ChatFileOptions) {
+    return (await this.directoryOf(channel)).file(channel.id, fileId, options);
   }
 
   async post(channel: BotChatChannel, message: ChatPost) {
