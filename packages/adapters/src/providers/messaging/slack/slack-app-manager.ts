@@ -1,8 +1,14 @@
+import type { TakenAgentName } from "@rakazo/adapter-kit";
 import { readBoundedJsonResponse } from "@rakazo/core";
 import type { OwnAppManager, OwnAppProfile } from "../../../messaging/messaging-own-apps.js";
+import { SlackChannelDirectory } from "./slack-channel-directory.js";
 import { SLACK_BOT_SCOPES } from "./slack-install-provider.js";
 
 const MAX_RESPONSE_BYTES = 64 * 1024;
+const MAX_USERS_RESPONSE_BYTES = 8 * 1024 * 1024;
+/** 200 members a page; a workspace with more than 5000 is searched no further. */
+const MAX_USER_PAGES = 25;
+const USERNAME_MAX_LENGTH = 21;
 /** What the deployment's own app subscribes to, so a bot's own app hears the same. */
 const BOT_EVENTS = [
   "app_mention",
@@ -19,6 +25,24 @@ const BOT_EVENTS = [
  * `agent_view` below, being labelled an agent instead of an app.
  */
 const OWN_APP_SCOPES = [...SLACK_BOT_SCOPES, "users:read.email", "assistant:write"];
+
+type SlackMember = {
+  id?: unknown;
+  name?: unknown;
+  deleted?: unknown;
+  is_bot?: unknown;
+  profile?: { real_name?: unknown; api_app_id?: unknown };
+};
+
+/** The username Slack makes from an app's name: "Dana's Helper" is `dana_s_helper`. */
+function slackUsername(name: string): string {
+  return name
+    .toLowerCase()
+    .replaceAll("-", "")
+    .replace(/[^\p{L}\p{N}._]+/gu, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, USERNAME_MAX_LENGTH);
+}
 
 type SlackResult = { ok?: boolean; error?: string } & Record<string, unknown>;
 
@@ -96,6 +120,48 @@ export class SlackAppManager implements OwnAppManager {
     return typeof id === "string" && id ? id : null;
   }
 
+  /** Slack usernames share one namespace with channel names, and a taken one gets a number. */
+  async nameHolder(
+    credential: string,
+    name: string,
+    ownAppId?: string,
+  ): Promise<TakenAgentName | null> {
+    const username = slackUsername(name);
+    if (!username) return null;
+    const [channel, member] = await Promise.all([
+      new SlackChannelDirectory(credential, this.fetcher).find(username),
+      this.memberNamed(credential, username),
+    ]);
+    // Another space's private channel stays unnamed; the bot learns of it by joining.
+    if (channel && !channel.isPrivate) return { username, by: "channel", name: channel.name };
+    if (!member || (ownAppId && member.profile?.api_app_id === ownAppId)) return null;
+    const connection = await this.call("auth.test", {}, credential);
+    return {
+      username,
+      by: member.id === connection.user_id ? "connection" : member.is_bot ? "agent" : "person",
+      name: typeof member.profile?.real_name === "string" ? member.profile.real_name : username,
+    };
+  }
+
+  private async memberNamed(credential: string, username: string) {
+    let cursor = "";
+    for (let page = 0; page < MAX_USER_PAGES; page++) {
+      const result = await this.send(
+        "users.list",
+        new URLSearchParams({ limit: "200", ...(cursor ? { cursor } : {}) }),
+        credential,
+        MAX_USERS_RESPONSE_BYTES,
+      );
+      const members = (result.members ?? []) as SlackMember[];
+      const match = members.find((member) => member.name === username && !member.deleted);
+      if (match) return match;
+      cursor =
+        (result.response_metadata as { next_cursor?: string } | undefined)?.next_cursor ?? "";
+      if (!cursor) return null;
+    }
+    return null;
+  }
+
   async setIcon(appId: string, image: Blob) {
     const form = new FormData();
     form.set("app_id", appId);
@@ -151,6 +217,7 @@ export class SlackAppManager implements OwnAppManager {
     method: string,
     body: URLSearchParams | FormData,
     token = this.config.managerToken,
+    maxBytes = MAX_RESPONSE_BYTES,
   ): Promise<SlackResult> {
     const response = await this.fetcher(`https://slack.com/api/${method}`, {
       method: "POST",
@@ -158,7 +225,7 @@ export class SlackAppManager implements OwnAppManager {
       body,
       signal: AbortSignal.timeout(20_000),
     });
-    const result = await readBoundedJsonResponse<SlackResult>(response, MAX_RESPONSE_BYTES).catch(
+    const result = await readBoundedJsonResponse<SlackResult>(response, maxBytes).catch(
       (error: unknown) => {
         throw new Error(`Slack ${method} answered unreadably`, { cause: error });
       },

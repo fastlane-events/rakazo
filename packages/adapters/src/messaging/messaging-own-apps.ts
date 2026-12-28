@@ -1,4 +1,9 @@
-import type { MessagingOwnAgents, OwnAgentProfile, SecretStore } from "@rakazo/adapter-kit";
+import type {
+  MessagingOwnAgents,
+  OwnAgentProfile,
+  SecretStore,
+  TakenAgentName,
+} from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError, notificationAvatarSource } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -33,6 +38,8 @@ export interface OwnAppManager {
   handle(credential: string): Promise<string | null>;
   /** The workspace member with this email address, as the installed app sees them. */
   memberByEmail(credential: string, email: string): Promise<string | null>;
+  /** What has the username an app of this name would get, as the workspace's connection sees it. */
+  nameHolder(credential: string, name: string, ownAppId?: string): Promise<TakenAgentName | null>;
   setIcon(appId: string, image: Blob): Promise<void>;
   remove(appId: string): Promise<void>;
 }
@@ -109,7 +116,10 @@ export class MessagingOwnApps implements MessagingOwnAgents {
     spaceId: string,
     botId: string,
     userId: string,
-  ): Promise<{ botName: string; workspaceName: string } | { connectUrl: string }> {
+    options: { name?: string; rejoin?: boolean } = {},
+  ): Promise<
+    { botName: string; workspaceName: string; nameTaken?: TakenAgentName } | { connectUrl: string }
+  > {
     return runAsSystem("preview a bot's own chat app", async () => {
       // Checked first, so nobody else learns the workspace's name or whether the bot is there.
       await requireSpaceOwner(this.prisma, { spaceId, userId }).catch((error: unknown) => {
@@ -133,15 +143,37 @@ export class MessagingOwnApps implements MessagingOwnAgents {
       }
       const installed = await this.prisma.messagingInstallation.findFirst({
         where: { provider: this.provider, botId: bot.id, appKey: { not: "" } },
-        select: { id: true },
+        select: { appKey: true },
       });
-      if (installed)
+      if (installed && !options.rejoin)
         throw new OwnAppRefusedError(
           "CONFLICT",
           `${bot.name} is already in ${workspace.name} as its own agent`,
         );
-      return { botName: bot.name, workspaceName: workspace.name };
+      const nameTaken = await this.nameHolder(
+        workspace.id,
+        options.name || bot.name,
+        installed?.appKey,
+      );
+      return {
+        botName: bot.name,
+        workspaceName: workspace.name,
+        ...(nameTaken && { nameTaken }),
+      };
     });
+  }
+
+  /** Null too when nothing connects the workspace to look with; the bot then finds out by joining. */
+  private async nameHolder(workspaceId: string, name: string, ownAppId?: string) {
+    const holder = await bestEffort(
+      "check a chat app name",
+      this.installations
+        .get(this.provider, workspaceId)
+        .then((connection) =>
+          connection ? this.manager.nameHolder(connection.credential, name, ownAppId) : null,
+        ),
+    );
+    return holder ?? null;
   }
 
   /** Adds the bot as its own agent, for the space owner: in settings, or by approving its card. */
@@ -149,6 +181,7 @@ export class MessagingOwnApps implements MessagingOwnAgents {
     actor: Pick<Actor, "userId" | "spaceId">,
     botId: string,
     profile: OwnAgentProfile = {},
+    options: { rejoin?: boolean } = {},
   ): Promise<{ handle: string | null }> {
     return runAsSystem("give a bot its own chat app", async () => {
       await requireSpaceOwner(this.prisma, actor);
@@ -163,11 +196,14 @@ export class MessagingOwnApps implements MessagingOwnAgents {
           this.prisma,
           `messaging-own-app:${this.provider}:${bot.id}`,
           { ttlMs: SETUP_LEASE_MS },
-          () =>
-            this.setUp(bot, workspace, {
+          async () => {
+            // A platform picks an app's username when it is installed and never again.
+            if (options.rejoin) await this.removeForBot(bot.id);
+            await this.setUp(bot, workspace, {
               name: profile.name || bot.name,
               description: profile.description || bot.description,
-            }),
+            });
+          },
         );
       } catch (error) {
         if (error instanceof LeaseHeldError)

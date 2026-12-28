@@ -388,6 +388,12 @@ When everyone on your server belongs to that one Slack workspace, set `SLACK_MAN
 on the API and worker and skip step 3: the owner of any space can then add its bots, with nothing to
 connect first. Leave it off when people from outside the workspace can sign in.
 
+A bot suggests its job as its name in Slack, such as Sales. Slack usernames share one namespace with
+channel names, so a bot named after a channel gets a number behind its username. Before its card the
+bot checks for that through the workspace's connection and lets the person choose: another name, free
+the name in Slack, or keep the number. Slack sets a username only on install, so a bot that is there
+already leaves and joins again to get another one, on one card (`rejoin`).
+
 Then the space owner can ask a bot in chat to join Slack as its own agent. The bot calls
 `join_slack`, which shows an approval card whatever the space's approval setting; the setup runs
 once the space owner approves it, as that owner. For anyone else the tool says only the space

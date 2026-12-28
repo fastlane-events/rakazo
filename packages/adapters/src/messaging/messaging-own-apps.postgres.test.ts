@@ -29,6 +29,8 @@ describePostgres("a bot's own Slack app (PostgreSQL)", () => {
   const bots: string[] = [];
   const seal = new EncryptedSecretStore("fake-test-encryption-key");
   let failInstall = true;
+  let channels: Array<{ id: string; name: string; is_private?: boolean }> = [];
+  let members: Array<Record<string, unknown>> = [];
   const slack = vi.fn<typeof fetch>(async (input, init) => {
     const method = String(input).replace("https://slack.com/api/", "");
     const form = init?.body instanceof URLSearchParams ? init.body : undefined;
@@ -46,7 +48,12 @@ describePostgres("a bot's own Slack app (PostgreSQL)", () => {
           team_id: "T-OWN",
           team: "Example workspace",
           user: "own_bot",
+          user_id: "U-CONNECTION",
         });
+      case "conversations.list":
+        return Response.json({ ok: true, channels });
+      case "users.list":
+        return Response.json({ ok: true, members });
       case "users.lookupByEmail":
         return Response.json({ ok: true, user: { id: "U-COLLEAGUE" } });
       case "apps.manifest.create":
@@ -368,7 +375,48 @@ describePostgres("a bot's own Slack app (PostgreSQL)", () => {
     expect(calls("apps.managedInstall")).toHaveLength(1);
     expect(await installations.get("slack", "T-OWN", "A0OWN")).toMatchObject({ botId: bot.id });
     await expect(prepareJoinSlack(ctx, {})).resolves.toEqual({
-      error: `${bot.name} is already in Example workspace as its own agent`,
+      error: expect.stringContaining(
+        `${bot.name} is already in Example workspace as its own agent. To get another name`,
+      ),
     });
+
+    // Its own username does not count as taken when it leaves and joins again.
+    members = [{ id: "U-OWN", name: "sales", is_bot: true, profile: { api_app_id: "A0OWN" } }];
+    await expect(prepareJoinSlack(ctx, { name: "Sales", rejoin: true })).resolves.toMatchObject({
+      args: { name: "Sales", rejoin: true },
+    });
+    const removed = calls("apps.manifest.delete").length;
+    await expect(
+      run({ approvedByUserId: actors[0]!.userId, name: "Sales", rejoin: true }),
+    ).resolves.toMatchObject({ added: true, name: "Sales" });
+    expect(calls("apps.manifest.delete")).toHaveLength(removed + 1);
+    expect(calls("apps.manifest.create")).toHaveLength(2);
+    expect(await installations.get("slack", "T-OWN", "A0OWN")).toMatchObject({ botId: bot.id });
+    expect(await asSystem(prisma).messagingApp.count({ where: { botId: bot.id } })).toBe(1);
+    await ownApps.removeForBot(bot.id);
+  });
+
+  it("says what already has the username a bot would get", async () => {
+    const taken = async (name: string) => {
+      const target = await ownApps.preview(actors[0]!.spaceId, bots[0]!, actors[0]!.userId, {
+        name,
+      });
+      return "nameTaken" in target ? target.nameTaken : undefined;
+    };
+    channels = [
+      { id: "C1", name: "sales" },
+      { id: "C2", name: "secret", is_private: true },
+    ];
+    members = [
+      { id: "U-CONNECTION", name: "hub", is_bot: true, profile: { real_name: "Hub" } },
+      { id: "U1", name: "event_support", is_bot: true, profile: { real_name: "Event support" } },
+      { id: "U2", name: "ana", profile: { real_name: "Ana Example" } },
+      { id: "U3", name: "gone", deleted: true, profile: { real_name: "Gone" } },
+    ];
+    expect(await taken("Sales")).toEqual({ username: "sales", by: "channel", name: "sales" });
+    expect(await taken("Event support")).toMatchObject({ by: "agent", name: "Event support" });
+    expect(await taken("Hub")).toMatchObject({ by: "connection" });
+    expect(await taken("Ana")).toMatchObject({ by: "person", name: "Ana Example" });
+    for (const free of ["Secret", "Gone", "Finance"]) expect(await taken(free)).toBeUndefined();
   });
 });

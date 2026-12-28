@@ -1,3 +1,4 @@
+import type { TakenAgentName } from "@rakazo/adapter-kit";
 import { CARD_TITLE_ESCAPED_CHARACTERS, ClientError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
@@ -21,10 +22,34 @@ const JoinSlackInput = z.object({
     .optional(),
   description: z.string().trim().max(DESCRIPTION_MAX_LENGTH).optional(),
   channels: z.array(z.string().trim().min(1).max(200)).max(MAX_CHANNELS).optional(),
+  rejoin: z.boolean().optional(),
+  accept_number: z.boolean().optional(),
 });
 
 /** What the card showed, replayed as stored once a space owner approved it. */
 const JoinSlackRequest = JoinSlackInput.extend({ approvedByUserId: z.string().min(1) });
+
+/** The ways out of a taken name, for the bot to put to the person; it never picks one itself. */
+function nameTakenAdvice({ username, by, name }: TakenAgentName): string {
+  const held = {
+    channel: `The channel #${name} already uses the name "${username}"`,
+    connection: `${name}, the app that connects Slack to this server, already uses the name "${username}"; it must stay`,
+    agent: `The agent or app ${name} in Slack already uses the name "${username}"`,
+    person: `${name}, a person in Slack, already uses the name "${username}"`,
+  }[by];
+  const free = {
+    channel: `rename the channel in Slack, for example to #team-${name}, and tell you when that is done`,
+    connection: undefined,
+    agent: `remove ${name} from Slack if nobody needs it anymore, and tell you when that is done`,
+    person: undefined,
+  }[by];
+  const options = [
+    "take another name: suggest two that say what you do",
+    ...(free ? [free] : []),
+    `keep the name with a number behind it (accept_number: true); people still see the name without it, and only /invite needs the number`,
+  ];
+  return `${held}, so Slack would add a number to yours. Nothing was changed. Say so in one sentence and let them choose: ${options.map((option, index) => `(${index + 1}) ${option}`).join("; ")}. Then call join_slack again.`;
+}
 
 /** Checks the bot can be added before its card, so the card says exactly what will happen. */
 export async function prepareJoinSlack(
@@ -42,8 +67,18 @@ export async function prepareJoinSlack(
       "join_slack_invalid",
       `Give a name of at most ${NAME_MAX_LENGTH} characters, a description of at most ${DESCRIPTION_MAX_LENGTH} and at most ${MAX_CHANNELS} channels.`,
     );
+  const { accept_number: acceptNumber, ...asked } = input.data;
+  // Leaving takes the Slack chat this run would answer in with it.
+  if (asked.rejoin && ctx.run.trigger === "messaging")
+    return refusal(
+      "join_slack_rejoin_elsewhere",
+      "You can't leave Slack from a Slack chat. Ask them to ask you in your own chat in the app.",
+    );
   try {
-    const target = await ownApps.preview(ctx.bot.spaceId, ctx.bot.id, ctx.run.userId);
+    const target = await ownApps.preview(ctx.bot.spaceId, ctx.bot.id, ctx.run.userId, {
+      name: asked.name,
+      rejoin: asked.rejoin,
+    });
     if ("connectUrl" in target)
       return Object.assign(
         refusal(
@@ -52,22 +87,37 @@ export async function prepareJoinSlack(
         ),
         { connect_url: target.connectUrl },
       );
-    const request = { ...input.data, name: input.data.name || target.botName };
+    if (target.nameTaken && !acceptNumber)
+      return refusal("join_slack_name_taken", nameTakenAdvice(target.nameTaken));
+    const request = { ...asked, name: asked.name || target.botName };
     return { args: request, summary: joinSlackCard(request, target.workspaceName) };
   } catch (error) {
-    if (error instanceof ClientError) return refusal("join_slack_refused", error.message);
+    if (error instanceof ClientError)
+      return refusal(
+        "join_slack_refused",
+        error.kind === "CONFLICT"
+          ? `${error.message}. To get another name or username there, call join_slack again with rejoin: true and the channels you are in now; to join a channel, call join_channel.`
+          : error.message,
+      );
     throw error;
   }
 }
 
 function joinSlackCard(
-  { name, description, channels }: z.infer<typeof JoinSlackInput> & { name: string },
+  { name, description, channels, rejoin }: z.infer<typeof JoinSlackInput> & { name: string },
   workspaceName: string,
 ): FleetCardSummary {
   const escaped = name.replace(new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"), "\\$&");
   return {
-    title: `Add ${escaped} to Slack as its own agent?`,
+    title: rejoin
+      ? `Remove this agent from Slack and add it again as ${escaped}?`
+      : `Add ${escaped} to Slack as its own agent?`,
     lines: [
+      ...(rejoin
+        ? [
+            "It leaves Slack first, with all its channels. Its settings for those channels there have to be set again; its chats here stay.",
+          ]
+        : []),
       `${name} will join the ${workspaceName} Slack as its own agent, with its own name and picture.`,
       ...(description ? [`Description: ${description}`] : []),
       ...(channels?.length ? [`Joins ${channels.map(channelLabel).join(", ")}.`] : []),
@@ -92,13 +142,14 @@ export const joinSlackTools: ToolHandlers = {
       return call.finish({
         error: "A space owner has to approve this on its card first. Nothing was changed.",
       });
-    const { approvedByUserId, channels = [], ...profile } = request;
+    const { approvedByUserId, channels = [], rejoin, ...profile } = request;
     let handle: string;
     try {
       const added = await ownApps.give(
         { userId: approvedByUserId, spaceId: ctx.bot.spaceId },
         ctx.bot.id,
         profile,
+        { rejoin },
       );
       handle = added.handle ?? profile.name ?? ctx.bot.name;
     } catch (error) {
@@ -116,10 +167,11 @@ export const joinSlackTools: ToolHandlers = {
       });
     return call.finish({
       added: true,
-      handle: `@${handle}`,
+      name: profile.name ?? ctx.bot.name,
+      username: handle,
       invite: `/invite @${handle}`,
       ...(joined.length > 0 && { channels: joined }),
-      next: "Tell them briefly you are in Slack now, under which handle, and which channels you are in. Give the invite command only for channels you could not join.",
+      next: "Tell them briefly you are in Slack now under your name, and which channels you are in. Mention the username only in the invite command, and give that only for channels you could not join. A number in the username means a channel or user there has the plain one: never guess which, and never suggest removing anyone.",
     });
   },
 };

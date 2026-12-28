@@ -360,14 +360,14 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "join_slack",
     description:
-      "Join this space's Slack workspace as an agent of your own, with your name and picture, so people can message you directly and invite you to channels. Use it at once when someone asks you to join Slack, create yourself there or get your own Slack user: work out the details below from what you know instead of asking. A space owner approves everything on one card; nothing changes until then. If the result has a connect_url, give them that link, not steps through Settings.",
+      "Join this space's Slack workspace as an agent of your own, with your name and picture, so people can message you directly and invite you to channels. Use it at once when someone asks you to join Slack, create yourself there or get your own Slack user: work out the details below from what you know instead of asking. A space owner approves everything on one card; nothing changes until then. If the result has a connect_url, give them that link, not steps through Settings. If the name is taken, put the choices in the result to them.",
     inputSchema: {
       type: "object",
       properties: {
         name: {
           type: "string",
           description:
-            "Your name in Slack, short and easy to mention, without a role in brackets: Ana, not Ana (Sales). Your own name by default.",
+            "The name they gave you for Slack; otherwise your job in one or two words, so people know who to ask: Sales or Event support, not Ana or Ana (Sales).",
         },
         description: {
           type: "string",
@@ -379,6 +379,16 @@ export const conversationTools: ConnectorTool[] = [
           items: { type: "string" },
           description:
             "Channels to join right away, such as #design: those they name, or those your work already happens in. Leave out when unsure.",
+        },
+        rejoin: {
+          type: "boolean",
+          description:
+            "You are in Slack already and they want you there under another name or username: leaves Slack and joins again, on one card. Never otherwise.",
+        },
+        accept_number: {
+          type: "boolean",
+          description:
+            "Only after join_slack said the name is taken and they chose to keep it with a number.",
         },
       },
     },

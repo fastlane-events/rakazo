@@ -54,13 +54,74 @@ describe("join_slack", () => {
     );
     await expect(joinSlackTools.join_slack!(ctx, call)).resolves.toMatchObject({
       added: true,
-      handle: "@supply2",
+      name: "Supply",
+      username: "supply2",
       invite: "/invite @supply2",
     });
-    expect(give).toHaveBeenCalledWith({ userId: "owner-1", spaceId: "space-1" }, "bot-1", {
-      name: "Supply",
-      description: "Ask me about stock.",
+    expect(give).toHaveBeenCalledWith(
+      { userId: "owner-1", spaceId: "space-1" },
+      "bot-1",
+      {
+        name: "Supply",
+        description: "Ask me about stock.",
+      },
+      { rejoin: undefined },
+    );
+  });
+
+  it("puts the choices to the person when the name is taken, before any card", async () => {
+    const taken = (by: string) =>
+      vi.fn(async () => ({
+        botName: "Supply",
+        workspaceName: "Example",
+        nameTaken: { username: "supply", by, name: "supply" },
+      }));
+    const ask = (by: string, args = {}) =>
+      prepareJoinSlack(fake({}, { preview: taken(by), give: vi.fn() }).ctx, args);
+
+    const channel = await ask("channel");
+    expect(refusalCode(channel)).toBe("join_slack_name_taken");
+    expect(channel).toMatchObject({ error: expect.stringContaining("rename the channel") });
+    expect(await ask("agent")).toMatchObject({ error: expect.stringContaining("remove supply") });
+    // The app that connects Slack is never offered for removal, nor a person.
+    for (const by of ["connection", "person"]) {
+      const result = (await ask(by)) as { error: string };
+      expect(result.error).toContain("another name");
+      expect(result.error).not.toMatch(/remove|rename/);
+    }
+    // They chose the number: the card comes, and the choice itself is not on it.
+    const kept = await ask("channel", { accept_number: true });
+    expect(kept).toMatchObject({ args: { name: "Supply" }, summary: { onceOnly: true } });
+    expect((kept as { args: object }).args).not.toHaveProperty("accept_number");
+  });
+
+  it("leaves and joins again on one card, but not from the Slack chat it would close", async () => {
+    const preview = vi.fn(async () => ({ botName: "Supply", workspaceName: "Example" }));
+    const { ctx } = fake({}, { preview, give: vi.fn() });
+    await expect(prepareJoinSlack(ctx, { name: "Stock", rejoin: true })).resolves.toMatchObject({
+      args: { name: "Stock", rejoin: true },
+      summary: {
+        title: "Remove this agent from Slack and add it again as Stock?",
+        lines: expect.arrayContaining([expect.stringContaining("leaves Slack first")]),
+      },
     });
+    (ctx as { run: { trigger?: string } }).run.trigger = "messaging";
+    expect(refusalCode(await prepareJoinSlack(ctx, { rejoin: true }))).toBe(
+      "join_slack_rejoin_elsewhere",
+    );
+
+    const give = vi.fn(async () => ({ handle: "stock" }));
+    const approved = fake(
+      { approvedByUserId: "owner-1", name: "Stock", rejoin: true },
+      { give, preview },
+    );
+    await joinSlackTools.join_slack!(approved.ctx, approved.call);
+    expect(give).toHaveBeenCalledWith(
+      expect.anything(),
+      "bot-1",
+      { name: "Stock" },
+      { rejoin: true },
+    );
   });
 
   it("refuses before the card when the bot cannot be added", async () => {

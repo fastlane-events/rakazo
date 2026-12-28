@@ -791,23 +791,39 @@ export interface OwnAgentProfile {
   description?: string;
 }
 
+/** What already goes by the username a bot would get, so the platform would add a number to its. */
+export interface TakenAgentName {
+  username: string;
+  /** `connection` is the app that connects the workspace, which must stay. */
+  by: "channel" | "connection" | "agent" | "person";
+  /** How people see it: the channel's or the user's name. */
+  name: string;
+}
+
 /** Adds a bot to its chat workspace as an agent of its own, with its own name and picture. */
 export interface MessagingOwnAgents {
   /**
    * What adding the bot would do, for its approval card, or where the person connects the
    * workspace when nobody has yet. Refuses anyone but the space owner, a workspace someone else
-   * connected elsewhere, and a bot that is already there.
+   * connected elsewhere, and a bot that is already there unless it is to `rejoin`.
    */
   preview(
     spaceId: string,
     botId: string,
     userId: string,
-  ): Promise<{ botName: string; workspaceName: string } | { connectUrl: string }>;
-  /** Adds the bot, as the space owner who approved it; `handle` is what people mention it by. */
+    options?: { name?: string; rejoin?: boolean },
+  ): Promise<
+    { botName: string; workspaceName: string; nameTaken?: TakenAgentName } | { connectUrl: string }
+  >;
+  /**
+   * Adds the bot, as the space owner who approved it; `handle` is its username there. With
+   * `rejoin` it is taken out first, the only way to get another username.
+   */
   give(
     actor: { userId: string; spaceId: string },
     botId: string,
     profile?: OwnAgentProfile,
+    options?: { rejoin?: boolean },
   ): Promise<{ handle: string | null }>;
 }
 
