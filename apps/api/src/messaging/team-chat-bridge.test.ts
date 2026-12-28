@@ -771,6 +771,21 @@ describe("TeamChatBridge thread history", () => {
     expect([...chat.jobs.keys()]).toEqual([`run:${chat.byEvent("100.9")?.runId}`]);
   });
 
+  it("loads the thread for a bot that has only seen a later reply, and only once", async () => {
+    const chat = setup({ history: [earlier("100.1"), earlier("100.2")] });
+    await chat.bridge.receive({ ...mention, kind: "ambient", eventId: "100.5" });
+    await chat.bridge.receive(mention);
+    await chat.bridge.receive({ ...mention, eventId: "100.10" });
+    expect(chat.fetchThreadHistory).toHaveBeenCalledOnce();
+    expect(chat.rows().map(({ providerEventId }) => providerEventId)).toEqual([
+      "100.5",
+      "100.1",
+      "100.2",
+      "100.9",
+      "100.10",
+    ]);
+  });
+
   it("waits for an unfinished backfill before recording later messages in the thread", async () => {
     const chat = setup({ history: [earlier("100.1", ["a.png"]), earlier("100.2")] });
     const blocked = deferred();
@@ -852,6 +867,7 @@ describe("TeamChatBridge thread history", () => {
   it("fetches no history for ambient messages, threads it knows, or a thread's first message", async () => {
     const chat = setup({ history: [earlier("100.1")] });
 
+    await chat.bridge.receive({ ...mention, kind: "ambient", eventId: "100.1" });
     await chat.bridge.receive({ ...mention, kind: "ambient", eventId: "100.5" });
     await chat.bridge.receive(mention);
     await chat.bridge.receive({ ...mention, eventId: "200.1", replyThreadId: "200.1" });

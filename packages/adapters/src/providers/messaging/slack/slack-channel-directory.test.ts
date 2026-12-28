@@ -45,3 +45,102 @@ describe("SlackChannelDirectory people", () => {
     await expect(directory().openDirect("U-1")).resolves.toBe("D-U-1");
   });
 });
+
+describe("SlackChannelDirectory messages", () => {
+  function slack(answers: Record<string, unknown>) {
+    const calls: Array<{ method: string; args: Record<string, string> }> = [];
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url === "https://files.slack.com/upload/1") {
+        calls.push({ method: "upload", args: {} });
+        return new Response("OK");
+      }
+      const method = url.replace("https://slack.com/api/", "");
+      calls.push({ method, args: Object.fromEntries(init?.body as URLSearchParams) });
+      if (method === "users.list") return Response.json({ ok: true, members: MEMBERS });
+      return Response.json(answers[method] ?? { ok: true });
+    });
+    return { calls, directory: new SlackChannelDirectory("fake-token", fetcher) };
+  }
+
+  it("reads a channel oldest first, with who reacted and who is meant by name", async () => {
+    const { directory: channel } = slack({
+      "conversations.history": {
+        ok: true,
+        messages: [
+          { ts: "1700000002.000000", user: "U-2", text: "nice <@U-1>", reply_count: 2 },
+          {
+            ts: "1700000001.000000",
+            user: "U-4",
+            text: "Draft",
+            files: [{ name: "draft.pdf" }],
+            reactions: [{ name: "white_check_mark", users: ["U-1"] }],
+          },
+        ],
+      },
+    });
+    await expect(channel.read("C-1", { limit: 10 })).resolves.toEqual([
+      {
+        id: "1700000001.000000",
+        time: "2023-11-14T22:13:21.000Z",
+        from: "Grace",
+        text: "Draft",
+        files: ["draft.pdf"],
+        reactions: [{ name: "white_check_mark", people: ["Grace Hopper"] }],
+      },
+      {
+        id: "1700000002.000000",
+        time: "2023-11-14T22:13:22.000Z",
+        from: "Grace Jones",
+        text: "nice @Grace Hopper",
+        replies: 2,
+      },
+    ]);
+  });
+
+  it("keeps a long thread's start and its latest replies", async () => {
+    const messages = [1, 2, 3, 4].map((n) => ({ ts: `170000000${n}.000000`, text: `m${n}` }));
+    const { directory: channel } = slack({ "conversations.replies": { ok: true, messages } });
+    const read = await channel.read("C-1", { thread: "1700000001.000000", limit: 2 });
+    expect(read.map(({ text }) => text)).toEqual(["m1", "m4"]);
+  });
+
+  it("posts a message and puts its files in that message's thread", async () => {
+    const { calls, directory: channel } = slack({
+      "chat.postMessage": { ok: true, ts: "1700000009.000000" },
+      "files.getUploadURLExternal": {
+        ok: true,
+        upload_url: "https://files.slack.com/upload/1",
+        file_id: "F-1",
+      },
+    });
+    const files = [{ name: "a.pdf", content: new Uint8Array([1, 2]) }];
+    await expect(channel.post("C-1", { text: "**Hi**", files })).resolves.toEqual({
+      messageId: "1700000009.000000",
+    });
+    expect(calls.map(({ method }) => method)).toEqual([
+      "chat.postMessage",
+      "files.getUploadURLExternal",
+      "upload",
+      "files.completeUploadExternal",
+    ]);
+    expect(calls[3]?.args).toMatchObject({ channel_id: "C-1", thread_ts: "1700000009.000000" });
+  });
+
+  it("says when only the files failed, and uploads to Slack alone", async () => {
+    const { calls, directory: channel } = slack({
+      "chat.postMessage": { ok: true, ts: "1700000009.000000" },
+      "files.getUploadURLExternal": {
+        ok: true,
+        upload_url: "https://files.example.test/upload",
+        file_id: "F-1",
+      },
+    });
+    const files = [{ name: "a.pdf", content: new Uint8Array([1]) }];
+    await expect(channel.post("C-1", { text: "Hi", files })).resolves.toEqual({
+      messageId: "1700000009.000000",
+      filesFailed: true,
+    });
+    expect(calls).toHaveLength(2);
+  });
+});

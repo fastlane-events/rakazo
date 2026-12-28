@@ -169,6 +169,8 @@ describePostgres("reaching out to a colleague (PostgreSQL)", () => {
         run: { id: runId, userId: identity.userId, trigger: "messaging" },
         thread: { id: threadId },
         source: { ownerStartedRun },
+        state: { tainted: false, earlierAttempt: Promise.resolve(false) },
+        trust: { receivedOutsideMessage: async () => false },
         secrets: [],
       }) as never;
     const call = (args: unknown) =>

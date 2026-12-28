@@ -1,6 +1,11 @@
 import type { SemanticMemoryProvider } from "@rakazo/adapter-kit";
 import { hasLab, resolveLabs } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, isMessagingChannelRun, messagingChannelId } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  isMessagingChannelRun,
+  messagingChannelId,
+  ownChatMemberNote,
+} from "@rakazo/core";
 import {
   connectionListIn,
   effectiveMemoryScope,
@@ -26,6 +31,7 @@ import {
   selectRunConnections,
 } from "../../integrations/connection-context.js";
 import { loadBotMessageContext } from "../../messaging/bot-messages.js";
+import { ownChatProviders, withoutPersonalChatApps } from "../../messaging/own-chat-apps.js";
 import { resolveMemberMainModel } from "../../models/model-roles.js";
 import {
   findConnectedModelCredential,
@@ -423,9 +429,13 @@ export async function connectRun(
     }
   }
   const connectedComposio = mergeConnectedPlugins(composioRows, liveSlugs);
-  const connectedPlugins = selectRunConnections(
-    storedConnections,
-    connectedComposio.map((connection) => connection.provider),
+  const ownChats = deps.messaging?.channels ? await ownChatProviders(deps.prisma, bot) : [];
+  const connectedPlugins = withoutPersonalChatApps(
+    selectRunConnections(
+      storedConnections,
+      connectedComposio.map((connection) => connection.provider),
+    ),
+    ownChats,
   );
   const context = {
     operationId: runId,
@@ -480,6 +490,8 @@ export async function connectRun(
   return {
     runAbortController,
     connectedPlugins,
+    ownChats,
+    ownChatNote: ownChatMemberNote(bot.name, ownChats),
     context,
     memoryScope,
     semanticMemory,

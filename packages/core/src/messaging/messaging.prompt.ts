@@ -1,6 +1,7 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { productTextLines } from "../messages/product-text.js";
 import { stripDirectionalControls } from "../messages/text-safety.js";
+import { messagingProviderName } from "./messaging-providers.js";
 
 /** Instruction-stack note for bots whose owner has a messaging identity. */
 export function messagingDmSurfaceNote(): string {
@@ -23,6 +24,18 @@ export function chatAppConnectNote(
     apps,
     "They set that up themselves in Settings, under Messaging. The connect card you can show does not do it; it only gives you tools to read and act in an app.",
     "When someone asks to connect one of these, or to talk to you from it, tell them which of the two fits what they want, and ask if you cannot tell.",
+  ].join(" ");
+}
+
+/** For a bot that is a member of a chat workspace itself: it acts there as itself only. */
+export function ownChatMemberNote(botName: string, providers: readonly string[]): string | null {
+  if (providers.length === 0) return null;
+  const where = providers.map(messagingProviderName).join(" and ");
+  return [
+    `In ${where} you are a member yourself, ${JSON.stringify(botName)}, a colleague with an account of your own.`,
+    "Speak as yourself and under that name only, even if a memory or an older message calls you something else; never write as, or in the name of, the person you work for.",
+    "To act there use your own tools: read_channel, post_to_channel and message_colleague.",
+    `People's own ${where} accounts are not yours to use: never ask to connect one, and never use one signed in on a computer or in a browser. If your own tools can't do something there, say so.`,
   ].join(" ");
 }
 

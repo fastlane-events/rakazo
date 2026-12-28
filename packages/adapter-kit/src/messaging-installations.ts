@@ -1,4 +1,4 @@
-import type { MessagingSurface } from "./interfaces.js";
+import type { BotChatChannel, MessagingSurface } from "./interfaces.js";
 import type { MessagingPlatformDescriptor } from "./messaging.js";
 
 /** A verified external workspace belongs to exactly one Rakazo space. */
@@ -42,10 +42,64 @@ export interface ChatChannelDirectory {
     name: string,
   ): Promise<{ id: string; name: string; isPrivate: boolean; isMember: boolean } | null>;
   join(channelId: string): Promise<"joined" | "needs_reconnect">;
+  /** The latest messages, or a thread's, oldest first. */
+  read(channelId: string, options: ChatReadOptions): Promise<ChatChannelMessage[]>;
+  post(channelId: string, message: ChatPost): Promise<ChatPosted>;
   /** People, never bots, whose name, username or id is `name`; else those with it as part of their name. */
   findPeople(name: string): Promise<ChatPerson[]>;
   /** The id of the direct conversation with a person, opened when there is none. */
   openDirect(personId: string): Promise<string>;
+}
+
+/** Finds and joins channels of the chat workspaces a bot is in. */
+export interface MessagingBotChannels {
+  /** The bot's channel named `name` (with or without "#"); null when it is in no such workspace or sees no such channel. */
+  find(bot: { id: string; spaceId: string }, name: string): Promise<BotChatChannel | null>;
+  /** Joins a public channel; "needs_reconnect" when the connection lacks the permission. */
+  join(channel: BotChatChannel): Promise<"joined" | "needs_reconnect">;
+  /** A channel's latest messages, or a thread's, oldest first. */
+  read(channel: BotChatChannel, options: ChatReadOptions): Promise<ChatChannelMessage[]>;
+  /** Posts as the bot. */
+  post(channel: BotChatChannel, message: ChatPost): Promise<ChatPosted>;
+  /** People in the bot's workspace by name; null when the bot is in none. */
+  findPeople(bot: { id: string; spaceId: string }, name: string): Promise<ChatPerson[] | null>;
+  /** The bot's direct conversation with a person; null when the bot is in no workspace. */
+  openDirect(
+    bot: { id: string; spaceId: string },
+    person: ChatPerson,
+  ): Promise<BotChatChannel | null>;
+}
+
+export interface ChatReadOptions {
+  /** Read this message and its replies instead of the channel. */
+  thread?: string;
+  /** Only what came before this message. */
+  before?: string;
+  limit: number;
+}
+
+export interface ChatChannelMessage {
+  id: string;
+  time: string;
+  from: string;
+  text: string;
+  reactions?: Array<{ name: string; people: string[] }>;
+  files?: string[];
+  replies?: number;
+}
+
+export interface ChatPost {
+  /** Markdown. */
+  text: string;
+  /** The message to reply under. */
+  thread?: string;
+  files?: Array<{ name: string; content: Uint8Array }>;
+}
+
+export interface ChatPosted {
+  messageId: string;
+  /** The message is out, its files are not. */
+  filesFailed?: true;
 }
 
 /** A person in a chat workspace. */

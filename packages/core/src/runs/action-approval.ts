@@ -55,6 +55,7 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "list_secrets",
   "message_user",
   "purchase_status",
+  "read_channel",
   "read_email",
   "read_file",
   "read_history",
@@ -322,6 +323,7 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "set_channel_behavior",
   // Only confirm what the bot itself sent.
   "message_colleague",
+  "post_to_channel",
   "report_back",
   "delete_email",
   "end_call",

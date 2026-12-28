@@ -50,7 +50,7 @@ function inviteHint(ctx: RunContext, name: string, handle = ctx.bot.name): strin
   return `ask someone in ${channelLabel(name)} to type /invite @${handle} there`;
 }
 
-async function findChannel(
+export async function findChannel(
   ctx: RunContext,
   name: string,
   handle?: string,

@@ -138,6 +138,10 @@ export async function runTrial(
             }
           : null,
       join: async () => "joined",
+      read: async () => [
+        { id: "1700000000.000100", time: "2026-01-05T09:00:00.000Z", from: "Killian", text: "Hi" },
+      ],
+      post: async () => ({ messageId: "1700000000.000200" }),
       findPeople: async (_bot, name) =>
         /killian/i.test(name) ? [{ id: "U-KILLIAN", name: "Killian" }] : [],
       openDirect: async (_bot, person) => ({
@@ -330,6 +334,19 @@ export async function runTrial(
       });
       // Register before discard so a timeout still reaches cleanupActors.
       actors.push({ botId, cookie, ...persistedBot });
+      // It is a member of the workspace already, so it is offered what it can do there.
+      if (scenario.slackAgent && scenario.inSlack)
+        await prisma.messagingInstallation.create({
+          data: {
+            provider: "slack",
+            workspaceId: `T-${botId}`,
+            workspaceName: "Northwind",
+            ciphertext: "unused",
+            appKey: botId,
+            botId,
+            ...persistedBot,
+          },
+        });
       await discardBotIntroRun(trial, cookie, botId);
       await rpc(app, cookie, "bots/update", {
         botId,

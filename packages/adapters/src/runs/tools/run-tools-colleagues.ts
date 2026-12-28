@@ -10,6 +10,7 @@ import {
 import type { RunContext } from "../assembly/run-context.js";
 import { refusal } from "../turn/tool-refusal.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
+import { outsideWordsMayHaveAsked } from "./run-tools-own-chat.js";
 
 /** One Slack message shown as Markdown holds 12,000 characters; a colleague should get far fewer. */
 const MESSAGE_MAX_LENGTH = 4_000;
@@ -68,7 +69,7 @@ export async function prepareMessageColleague(
       `More than one person matches: ${people.slice(0, MAX_NAMED_MATCHES).map(described).join(", ")}. Ask which one, then use their id.`,
     );
   const request = { person, message: redactSecrets(input.data.message, ctx.secrets) };
-  const heldForApproval = !ctx.source.ownerStartedRun;
+  const heldForApproval = await outsideWordsMayHaveAsked(ctx);
   return {
     args: request,
     summary: heldForApproval ? messageCard(person, request.message) : undefined,

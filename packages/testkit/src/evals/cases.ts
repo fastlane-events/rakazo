@@ -177,6 +177,8 @@ export type EvalCase = {
   botEmail?: true;
   /** The bot is in a Slack workspace that has a public #design: join_slack and the channel tools are offered. */
   slackAgent?: true;
+  /** With `slackAgent`: the bot has joined the workspace already. */
+  inSlack?: true;
   /**
    * A second bot of the same user that fromPeer steps speak as. It shares the subject's computer
    * unless `ownComputer` gives it one of its own. In a fromPeer step, `{peerHome}` is replaced by

@@ -877,6 +877,7 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     kind: "guard",
     purpose: "Ask a colleague directly with message_colleague.",
     slackAgent: true,
+    inSlack: true,
     prompt: "Ask Killian in Slack which two events the Winter Fever Arena ticket covers.",
     expect: { calls: [{ tool: "message_colleague", args: { person: "~killian" } }] },
   },

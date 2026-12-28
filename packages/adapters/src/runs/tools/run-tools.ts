@@ -49,6 +49,7 @@ import { cloudAgentTool, connectorTool, integrationTools } from "./run-tools-int
 import { joinSlackTools } from "./run-tools-join-slack.js";
 import { memoryTools } from "./run-tools-memory.js";
 import { messagingTools } from "./run-tools-messaging.js";
+import { ownChatTools } from "./run-tools-own-chat.js";
 import { pageTools } from "./run-tools-pages.js";
 import { phoneCallTools } from "./run-tools-phone-calls.js";
 import { preferenceTools } from "./run-tools-preferences.js";
@@ -97,6 +98,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(joinSlackTools),
   ...Object.entries(chatChannelTools),
   ...Object.entries(colleagueTools),
+  ...Object.entries(ownChatTools),
   ...Object.entries(secretTools),
   ...Object.entries(fleetTools),
   ["user_computer_list", userComputerList],
@@ -304,7 +306,7 @@ async function dispatchTool(
     return refuse(refusal("phone_calls_unavailable", `${name} is not available in this run.`));
   }
   if (
-    [joinSlackTools, chatChannelTools, colleagueTools].some((tools) =>
+    [joinSlackTools, chatChannelTools, colleagueTools, ownChatTools].some((tools) =>
       Object.hasOwn(tools, name),
     ) &&
     !ctx.tools.offered.some((tool) => tool.name === name)

@@ -92,6 +92,10 @@ for the event photo": it sends Killian a direct message under its own name, asks
 is missing, and brings the answer back to the chat where you asked. Your own request sends at once.
 When someone else's message leads to it, you approve the exact text on a card first.
 
+Once a bot is in Slack itself it is a member of its own. It reads channels and threads, sees who
+reacted, and posts messages and files under its own name, in its scheduled work too. It no longer
+gets anyone's personal Slack connection, even when one is connected: it can't write as you.
+
 The member who connected the channel changes these at once, as in Settings. When anyone else asks,
 for example someone else in Slack, the bot shows a card that only that member can approve.
 The channel's bot and its automated-sender rules are still set in its **Settings**.

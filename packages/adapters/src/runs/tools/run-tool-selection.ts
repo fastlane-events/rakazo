@@ -45,11 +45,18 @@ import { USER_COMPUTER_SCREEN_TOOLS, USER_COMPUTER_TOOLS } from "./run-tools-use
  * person who may approve it.
  */
 const JOIN_SLACK_TRIGGERS: ReadonlySet<string> = new Set(PERSON_RUN_TRIGGERS);
-const CHAT_CHANNEL_TOOLS: ReadonlySet<string> = new Set([
-  "join_channel",
-  "set_channel_behavior",
+const CHAT_CHANNEL_TOOLS: ReadonlySet<string> = new Set(["join_channel", "set_channel_behavior"]);
+/** What a bot does as a member of a chat workspace; scheduled work and reports back do it too. */
+const OWN_CHAT_TOOLS: ReadonlySet<string> = new Set([
+  "read_channel",
+  "post_to_channel",
   "message_colleague",
   "report_back",
+]);
+const OWN_CHAT_TRIGGERS: ReadonlySet<string> = new Set([
+  ...PERSON_RUN_TRIGGERS,
+  "routine",
+  "webhook",
 ]);
 export const READ_ONLY_AGENT_TOOLS = new Set([
   "computer_observe",
@@ -60,6 +67,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   READ_MEETING_TRANSCRIPT,
   ROUTINE_ITEMS_TOOL,
   "read_email",
+  "read_channel",
   "list_calendars",
   "list_calendar_events",
   "list_reminders",
@@ -159,6 +167,18 @@ export function offersAgentConnectionTools(options: {
   );
 }
 
+/** What a bot can be offered for chat workspaces: joining one, its channels, and being a member. */
+export function chatWorkspaceOptions(
+  messaging: { ownAgents?: unknown; channels?: unknown } | undefined,
+  ownChats: readonly string[],
+) {
+  return {
+    joinSlack: Boolean(messaging?.ownAgents),
+    chatChannels: Boolean(messaging?.channels),
+    ownChat: ownChats.length > 0,
+  };
+}
+
 export function selectBuiltinToolsForRun(options: {
   ticketBoardEnabled?: boolean;
   phoneCallsEnabled?: boolean;
@@ -222,6 +242,8 @@ export function selectBuiltinToolsForRun(options: {
   joinSlack?: boolean;
   /** Offers joining and setting up chat channels. */
   chatChannels?: boolean;
+  /** The bot is a member of a chat workspace itself. */
+  ownChat?: boolean;
 }) {
   const disabled = disabledBuiltinToolSet(options.disabledBuiltinTools);
   const ownerStartedRun = isOwnerStartedRun(
@@ -295,6 +317,8 @@ export function selectBuiltinToolsForRun(options: {
         tool.name !== "join_slack") &&
       ((options.chatChannels && JOIN_SLACK_TRIGGERS.has(options.trigger)) ||
         !CHAT_CHANNEL_TOOLS.has(tool.name)) &&
+      ((options.ownChat && OWN_CHAT_TRIGGERS.has(options.trigger)) ||
+        !OWN_CHAT_TOOLS.has(tool.name)) &&
       (options.userComputer || tool.name !== "user_computer_shell") &&
       (options.userComputer || options.userComputerScreen || tool.name !== "user_computer_list") &&
       (options.userComputerScreen || !USER_COMPUTER_SCREEN_TOOLS.has(tool.name)) &&

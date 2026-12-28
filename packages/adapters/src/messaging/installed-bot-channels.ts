@@ -1,6 +1,8 @@
 import type {
   BotChatChannel,
   ChatPerson,
+  ChatPost,
+  ChatReadOptions,
   MessagingBotChannels,
   MessagingInstallationStore,
   MessagingInstallProvider,
@@ -50,8 +52,20 @@ export class InstalledBotChannels implements MessagingBotChannels {
   }
 
   async join(channel: BotChatChannel) {
+    return (await this.directoryOf(channel)).join(channel.id);
+  }
+
+  async read(channel: BotChatChannel, options: ChatReadOptions) {
+    return (await this.directoryOf(channel)).read(channel.id, options);
+  }
+
+  async post(channel: BotChatChannel, message: ChatPost) {
+    return (await this.directoryOf(channel)).post(channel.id, message);
+  }
+
+  private async directoryOf(channel: BotChatChannel) {
     const installation = await this.store.getById(channel.installationId);
     if (!installation || !this.provider.channels) throw new Error("Messaging connection is gone");
-    return this.provider.channels(installation.credential).join(channel.id);
+    return this.provider.channels(installation.credential);
   }
 }

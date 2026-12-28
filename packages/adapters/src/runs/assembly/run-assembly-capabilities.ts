@@ -71,6 +71,7 @@ import { APPROVED_EFFECT_REPLAY_ORDER } from "../lifecycle/run-effects.js";
 import { createRunWorkspaceCheckpoint, failRunBeforeTurn } from "../lifecycle/run-lifecycle.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
+  chatWorkspaceOptions,
   offersAgentConnectionTools,
   selectBuiltinToolsForRun,
   unavailableBuiltinToolReasons,
@@ -442,7 +443,7 @@ export async function resolveRunCapabilities(
   } = parts.saved;
   const { bot, messagingChannelRun, nonOwnerChatRun, conversationRun, conversationThread, origin } =
     parts.records;
-  const { cloudAgentPromise } = parts.connected;
+  const { cloudAgentPromise, ownChatNote } = parts.connected;
   const { people } = parts.thread;
   const { credential, resolved, runModelId, runModelProvider, scripted, thinkingLevel } =
     parts.model;
@@ -478,6 +479,7 @@ export async function resolveRunCapabilities(
   const messagingContext =
     [
       hasMessagingIdentity ? messagingDmSurfaceNote() : null,
+      ownChatNote,
       chatApps.length > 0
         ? chatAppConnectNote(chatApps, !bot.disabledBuiltinTools?.includes("connect_app"))
         : null,
@@ -706,7 +708,7 @@ export async function selectRunTools(
     unknownChannelSourceId,
     ownerComputerRoutine,
   } = parts.records;
-  const { connectedPlugins, semanticMemory } = parts.connected;
+  const { connectedPlugins, ownChats, semanticMemory } = parts.connected;
   const { discovered, groupReplyOptional, history, semanticMemoryEnabled } = parts.turnContext;
   const {
     cloudAgent,
@@ -822,8 +824,7 @@ export async function selectRunTools(
       emailInbox,
       emailClaimable: Boolean(deps.inboundEmailDomain) && !emailName && run.userId === bot.userId,
       emailSend: Boolean(deps.email),
-      joinSlack: Boolean(deps.messaging?.ownAgents),
-      chatChannels: Boolean(deps.messaging?.channels),
+      ...chatWorkspaceOptions(deps.messaging, ownChats),
     }).filter(
       (tool) => tool.name !== "run_subagent" || backgroundHelpersAllowed({ trigger: run.trigger }),
     ),

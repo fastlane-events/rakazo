@@ -291,12 +291,19 @@ export class TeamChatBridge {
     }
   }
 
+  /**
+   * Whether the thread's start or its loaded history is here. Later replies alone don't count: a
+   * bot added again, or to a channel with older threads, has seen those without the start.
+   */
   private async knowsReplyThread(message: TeamChatInboundMessage): Promise<boolean> {
     const replyThreadId = message.replyThreadId;
     if (!replyThreadId || replyThreadId === message.eventId) return true;
     const known = await this.deps.prisma.externalMessage.findFirst({
       where: {
-        OR: [{ providerEventId: replyThreadId }, { replyThreadId }],
+        OR: [
+          { providerEventId: { in: [replyThreadId, `${message.workspaceId}:${replyThreadId}`] } },
+          { replyThreadId, engagementReason: "thread_history" },
+        ],
         externalConversation: {
           provider: this.deps.providerId,
           workspaceId: message.workspaceId,

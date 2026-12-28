@@ -46,6 +46,11 @@ import {
   teamBotWorkspaceDirectory,
 } from "../computers/screens/computer-support.js";
 import { connectedContext, selectRunConnections } from "../integrations/connection-context.js";
+import {
+  isPersonalChatApp,
+  ownChatProviders,
+  withoutPersonalChatApps,
+} from "../messaging/own-chat-apps.js";
 import { isEgressRefused } from "../network/network-address.js";
 import { loadPurchaseRedactions } from "../payments/purchase-service.js";
 import {
@@ -351,7 +356,14 @@ async function toolContext(
       status: true,
     },
   });
-  return { ...context(routine), ...connectedContext(selectRunConnections(rows, [])) };
+  // Most watches use no chat app, and need no look at which ones the bot is in.
+  const own = rows.some(isPersonalChatApp)
+    ? await ownChatProviders(prisma, { id: routine.botId, spaceId: routine.spaceId })
+    : [];
+  return {
+    ...context(routine),
+    ...connectedContext(withoutPersonalChatApps(selectRunConnections(rows, []), own)),
+  };
 }
 
 // Lists every file under each path as "path<TAB>size<TAB>mtime". A path that
