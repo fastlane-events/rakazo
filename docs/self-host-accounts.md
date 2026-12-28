@@ -229,6 +229,7 @@ OIDC_SCOPES=openid email profile
 AUTH_PASSWORD_ENABLED=true
 OIDC_ALLOW_SIGNUP_BYPASS=false
 OIDC_EMAIL_VERIFIED_CLAIM=
+OIDC_TRUST_EMAIL=false
 OIDC_AUTHORIZATION_PARAMS=
 ```
 
@@ -259,7 +260,10 @@ on every sign-in, and an unverified claim never changes the account's email. If 
 omits `email_verified` and proves the email in a claim of its own, name that claim in
 `OIDC_EMAIL_VERIFIED_CLAIM`; it is read the same way, only when `email_verified` is absent. For
 Microsoft Entra ID, add the optional ID token claims `email` and `xms_edov` under **Token
-configuration** and set `OIDC_EMAIL_VERIFIED_CLAIM=xms_edov`.
+configuration** and set `OIDC_EMAIL_VERIFIED_CLAIM=xms_edov`. If it sends no such claim at all but
+only ever signs in people whose address it has proved, such as Cloudflare Access in front of Google,
+set `OIDC_TRUST_EMAIL=true`: a token without the claim then counts as verified, and one that says
+`false` still does not. Never set it for a provider where people can enter an address themselves.
 
 Sign-in never links accounts by email, except to claim an account
 [directory provisioning](#directory-provisioning-scim) created.

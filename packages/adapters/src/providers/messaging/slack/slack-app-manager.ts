@@ -14,8 +14,11 @@ const BOT_EVENTS = [
   "reaction_added",
 ];
 
-/** The shared app's scopes, plus finding the bot's owner among the workspace's members. */
-const OWN_APP_SCOPES = [...SLACK_BOT_SCOPES, "users:read.email"];
+/**
+ * The shared app's scopes, plus finding the bot's owner among the workspace's members and, with
+ * `agent_view` below, being labelled an agent instead of an app.
+ */
+const OWN_APP_SCOPES = [...SLACK_BOT_SCOPES, "users:read.email", "assistant:write"];
 
 type SlackResult = { ok?: boolean; error?: string } & Record<string, unknown>;
 
@@ -117,6 +120,8 @@ export class SlackAppManager implements OwnAppManager {
       features: {
         app_home: { messages_tab_enabled: true, messages_tab_read_only_enabled: false },
         bot_user: { display_name: profile.name.slice(0, 80), always_online: true },
+        // Slack requires the description here.
+        agent_view: { agent_description: (profile.description || profile.name).slice(0, 300) },
       },
       oauth_config: {
         redirect_urls: [this.config.redirectUri],

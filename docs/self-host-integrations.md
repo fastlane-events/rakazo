@@ -395,7 +395,9 @@ owner can do it and changes nothing, and an approval from anyone but a space own
 Slack as its own agent** from the workspace's menu in **Settings → Messaging**. Rakazo creates the app from a manifest (the scopes listed above,
 the same redirect URL), saves its signing secret, subscribes it to the same events at
 `/api/v1/messaging/webhook/slack?app=<app id>` on the public inbound origin (`INGRESS_PUBLIC_URL`
-when set, else `API_URL`), installs it, and sets the bot's picture as its icon. Choosing it again
+when set, else `API_URL`), installs it, and sets the bot's photo or drawn avatar as its icon. The
+manifest turns on Slack's agent view and asks for `assistant:write`, so Slack labels the bot an agent
+rather than an app; a bot added before that has to be removed and added again. Choosing it again
 after a failure resumes where it stopped. Every app posts to the same webhook path: Rakazo picks
 the signing secret by the app the event names (`api_app_id`) and verifies before it trusts
 anything.

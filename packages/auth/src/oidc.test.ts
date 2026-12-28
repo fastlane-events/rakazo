@@ -436,6 +436,31 @@ describe("OIDC callbacks", () => {
       expect(rows("account").some((account) => account.providerId === "oidc")).toBe(true);
     },
   );
+  it.each([
+    [undefined, true],
+    [false, false],
+  ] as const)(
+    "with trustEmail, email_verified=%s signs in with verified=%s",
+    async (claim, verified) => {
+      setup({
+        oidc: {
+          issuer,
+          clientId: "test-client",
+          clientSecret: "test-client-secret",
+          name: "SSO",
+          scopes: ["openid", "email", "profile"],
+          allowSignupBypass: true,
+          trustEmail: true,
+        },
+      });
+      await signIn({
+        sub: "subject-1",
+        email: "sso@example.test",
+        ...(claim === undefined ? {} : { email_verified: claim }),
+      });
+      expect(rows("user")[0]?.emailVerified).toBe(verified);
+    },
+  );
   it.each([true, false, undefined])(
     "preserves email_verified=%s through the real callback",
     async (verified) => {

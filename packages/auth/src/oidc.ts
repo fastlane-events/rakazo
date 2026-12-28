@@ -17,6 +17,8 @@ export interface OidcConfig {
   allowSignupBypass: boolean;
   /** Read instead of `email_verified` when the ID token omits it, for IdPs that name it differently. */
   emailVerifiedClaim?: string;
+  /** Count an email as verified when the ID token says nothing, for IdPs that only hold proven ones. */
+  trustEmail?: boolean;
   /** Fixed parameters added to every authorization request, such as a domain hint. */
   authorizationParams?: Record<string, string>;
 }
@@ -48,12 +50,20 @@ export function oidcAuthorizationParams(value: string | undefined): Record<strin
   return Object.fromEntries(params);
 }
 
-/** Whether the ID token proved the profile email: boolean `true` or the string "true", any case. */
-export function oidcEmailVerified(profile: Record<string, unknown>, fallbackClaim?: string) {
+/**
+ * Whether the ID token proved the profile email: boolean `true` or the string "true", any case.
+ * `trustEmail` answers only for a token without the claim; one that denies it stays unverified.
+ */
+export function oidcEmailVerified(
+  profile: Record<string, unknown>,
+  fallbackClaim?: string,
+  trustEmail = false,
+) {
   const claim =
     profile.email_verified === undefined && fallbackClaim
       ? profile[fallbackClaim]
       : profile.email_verified;
+  if (claim === undefined) return trustEmail;
   return claim === true || (typeof claim === "string" && claim.toLowerCase() === "true");
 }
 
@@ -77,7 +87,7 @@ export function oidcDiscovery(config: OidcConfig) {
         },
         requireIdTokenVerification: true,
         mapProfileToUser: (profile) => ({
-          emailVerified: oidcEmailVerified(profile, config.emailVerifiedClaim),
+          emailVerified: oidcEmailVerified(profile, config.emailVerifiedClaim, config.trustEmail),
         }),
       },
     ],

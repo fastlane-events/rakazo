@@ -59,6 +59,7 @@ describePostgres("a bot's own Slack app (PostgreSQL)", () => {
             signing_secret: "fake-own-signing-secret",
           },
         });
+      case "apps.icon.set":
       case "apps.manifest.update":
       case "apps.manifest.delete":
         return Response.json({ ok: true });
@@ -203,6 +204,18 @@ describePostgres("a bot's own Slack app (PostgreSQL)", () => {
       request_url: "https://inbound.example.test/api/v1/messaging/webhook/slack?app=A0OWN",
       bot_events: expect.arrayContaining(["app_mention", "message.im", "app_uninstalled"]),
     });
+
+    // Slack labels it an agent, not an app.
+    const manifest = manifestOf("apps.manifest.update");
+    expect(manifest.features.agent_view.agent_description).toBeTruthy();
+    expect(manifest.oauth_config.scopes.bot).toContain("assistant:write");
+    // A bot without a photo gets the avatar drawn for it in chat.
+    expect(calls("apps.icon.set")).toHaveLength(1);
+    const icon = (calls("apps.icon.set")[0]![1]!.body as FormData).get("file") as Blob;
+    const { default: sharp } = await import("sharp");
+    const image = sharp(Buffer.from(await icon.arrayBuffer()));
+    expect(await image.metadata()).toMatchObject({ format: "png", width: 512, height: 512 });
+    expect((await image.stats()).channels.some(({ stdev }) => stdev > 0)).toBe(true);
 
     // Done: another run changes nothing.
     await ownApps.give(actors[0]!, bots[0]!);

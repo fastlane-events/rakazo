@@ -1,6 +1,6 @@
 import type { MessagingOwnAgents, OwnAgentProfile, SecretStore } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, notificationAvatarSource } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   IsolationError,
@@ -46,6 +46,10 @@ class OwnAppRefusedError extends ClientError {
 
 const SETUP_LEASE_MS = 2 * 60_000;
 const ICON_SIZE = 512;
+/** Room around a drawn avatar, which Slack crops to a rounded square. */
+const ICON_MARGIN = 48;
+/** A drawn avatar is a 96px SVG; this renders it sharp at the icon's size. */
+const DRAWN_AVATAR_DENSITY = 384;
 
 /**
  * Gives a bot a chat app of its own: made, subscribed and installed in steps that each record
@@ -187,7 +191,15 @@ export class MessagingOwnApps implements MessagingOwnAgents {
   private async target({ spaceId, userId }: Pick<Actor, "userId" | "spaceId">, botId: string) {
     const bot = await this.prisma.bot.findFirst({
       where: { id: botId, spaceId, archivedAt: null },
-      select: { id: true, userId: true, spaceId: true, name: true, description: true, color: true },
+      select: {
+        id: true,
+        userId: true,
+        spaceId: true,
+        name: true,
+        description: true,
+        color: true,
+        avatarSet: true,
+      },
     });
     if (!bot) throw new IsolationError("Bot not found");
     const workspace = await this.manager.workspace();
@@ -211,6 +223,7 @@ export class MessagingOwnApps implements MessagingOwnAgents {
       userId: string;
       spaceId: string;
       color: string;
+      avatarSet: string;
     },
     workspace: { id: string; name: string },
     profile: OwnAppProfile,
@@ -272,7 +285,7 @@ export class MessagingOwnApps implements MessagingOwnAgents {
       // The picture is a nicety: the app works without it, and a later run tries again.
       const set = await bestEffort(
         "set own chat app icon",
-        iconFrom(bot.color).then(async (image) => {
+        iconFrom(bot).then(async (image) => {
           if (!image) return false;
           await this.manager.setIcon(appId, image);
           return true;
@@ -330,15 +343,35 @@ function context(id: string, bot: { spaceId: string; userId: string }) {
   };
 }
 
-/** A picture avatar as the square PNG Slack takes (512 to 2000 pixels); a colour has none. */
-async function iconFrom(avatar: string): Promise<Blob | null> {
-  const match = /^data:image\/[\w+.-]+;base64,(.+)$/.exec(avatar);
-  if (!match) return null;
+/** The bot's avatar as the square PNG Slack takes (512 to 2000 pixels): its photo, or as drawn in chat. */
+async function iconFrom(bot: {
+  id: string;
+  color: string;
+  avatarSet: string;
+}): Promise<Blob | null> {
+  const source = notificationAvatarSource(bot);
+  const drawn = source.startsWith("data:image/svg+xml,");
+  const photo = /^data:image\/[\w+.-]+;base64,(.+)$/.exec(source);
+  if (!drawn && !photo) return null;
   // sharp is a native addon; load it only when an image is processed.
   const { default: sharp } = await import("sharp");
-  const png = await sharp(Buffer.from(match[1]!, "base64"))
-    .resize(ICON_SIZE, ICON_SIZE, { fit: "cover" })
-    .png()
-    .toBuffer();
+  const image = drawn
+    ? sharp(Buffer.from(decodeURIComponent(source.slice(source.indexOf(",") + 1))), {
+        density: DRAWN_AVATAR_DENSITY,
+      })
+        .resize(ICON_SIZE - 2 * ICON_MARGIN, ICON_SIZE - 2 * ICON_MARGIN, {
+          fit: "contain",
+          background: "white",
+        })
+        .flatten({ background: "white" })
+        .extend({
+          top: ICON_MARGIN,
+          bottom: ICON_MARGIN,
+          left: ICON_MARGIN,
+          right: ICON_MARGIN,
+          background: "white",
+        })
+    : sharp(Buffer.from(photo![1]!, "base64")).resize(ICON_SIZE, ICON_SIZE, { fit: "cover" });
+  const png = await image.png().toBuffer();
   return new Blob([new Uint8Array(png)], { type: "image/png" });
 }
