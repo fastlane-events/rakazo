@@ -339,22 +339,40 @@ function teamChatBatchMessageIds(batchContext: string | null): string[] | null {
   }
 }
 
-/**
- * Whether every person a team-chat run answers is the bot's owner: the person who installed
- * the workspace, or a sender the owner linked to their own account. Other people, other apps
- * and bots, and anything that cannot be traced to its messages are not.
- */
-export async function teamChatRunFromOwner(
+export interface TeamChatRunSenders {
+  /** The bot's owner in this chat, whose account it runs on unless a member of the space asked. */
+  ownerId: string | null;
+  /**
+   * Every person the run answers is the bot's owner: the person who installed the workspace, or
+   * a sender the owner linked to their own account.
+   */
+  owner: boolean;
+  /**
+   * The other people it answers, by their ids in the workspace. Null when there are none, and
+   * when it answers an app, a bot or someone from another workspace.
+   */
+  others: {
+    installationId: string;
+    personIds: string[];
+    /** The owner wrote part of what it answers too. */
+    withOwner: boolean;
+  } | null;
+}
+
+const UNKNOWN_SENDERS: TeamChatRunSenders = { ownerId: null, owner: false, others: null };
+
+/** Who a team-chat run answers. What cannot be traced to its messages is nobody known. */
+export async function teamChatRunSenders(
   prisma: PrismaClient,
   input: { externalConversationId: string; sourceClientNonce: string | null | undefined },
-): Promise<boolean> {
+): Promise<TeamChatRunSenders> {
   const conversation = await prisma.externalConversation.findUnique({
     where: { id: input.externalConversationId },
     select: { provider: true, workspaceId: true, externalKey: true, userId: true, botId: true },
   });
-  if (!conversation) return false;
+  if (!conversation) return UNKNOWN_SENDERS;
   const prefix = teamChatRunClientNonce(conversation.provider, "");
-  if (!input.sourceClientNonce?.startsWith(prefix)) return false;
+  if (!input.sourceClientNonce?.startsWith(prefix)) return UNKNOWN_SENDERS;
   const waking = await prisma.externalMessage.findUnique({
     where: {
       externalConversationId_providerEventId: {
@@ -364,24 +382,25 @@ export async function teamChatRunFromOwner(
     },
     select: { id: true, senderId: true, senderIsBot: true, batchContext: true },
   });
-  if (!waking) return false;
+  if (!waking) return UNKNOWN_SENDERS;
   const batchIds = teamChatBatchMessageIds(waking.batchContext)?.filter((id) => id !== waking.id);
-  if (!batchIds) return false;
+  if (!batchIds) return UNKNOWN_SENDERS;
   const batch = batchIds.length
     ? await prisma.externalMessage.findMany({
         where: { id: { in: batchIds }, externalConversationId: input.externalConversationId },
         select: { senderId: true, senderIsBot: true },
       })
     : [];
-  if (batch.length !== batchIds.length) return false;
+  if (batch.length !== batchIds.length) return UNKNOWN_SENDERS;
   const senders = [waking, ...batch];
-  if (senders.some((sender) => sender.senderIsBot)) return false;
+  if (senders.some((sender) => sender.senderIsBot)) return UNKNOWN_SENDERS;
   const addresses = [...new Set(senders.map((sender) => sender.senderId))];
+  // A workspace's conversations are keyed under the installation they came through.
+  const installationId = conversation.externalKey.split(":", 1)[0] ?? "";
   const [installation, identities] = await Promise.all([
-    // A workspace's conversations are keyed under the installation they came through.
     prisma.messagingInstallation.findFirst({
       where: {
-        id: conversation.externalKey.split(":", 1)[0],
+        id: installationId,
         provider: conversation.provider,
         workspaceId: conversation.workspaceId,
       },
@@ -403,5 +422,53 @@ export async function teamChatRunFromOwner(
     installation.botId === conversation.botId
   )
     owner.add(installation.ownerAddress);
-  return addresses.every((address) => owner.has(address));
+  const others = addresses.filter((address) => !owner.has(address));
+  if (!others.length) return { ownerId: conversation.userId, owner: true, others: null };
+  const ownWorkspace = `${conversation.workspaceId}:`;
+  return {
+    ownerId: conversation.userId,
+    owner: false,
+    others:
+      installation && others.every((address) => address.startsWith(ownWorkspace))
+        ? {
+            installationId,
+            personIds: others.map((address) => address.slice(ownWorkspace.length)),
+            withOwner: others.length < addresses.length,
+          }
+        : null,
+  };
+}
+
+/** The account in the space now that goes by this address, unless it is deactivated. */
+export async function spaceMemberByEmail(
+  prisma: PrismaClient,
+  spaceId: string,
+  email: string,
+): Promise<string | null> {
+  const found = await prisma.spaceMember.findMany({
+    where: {
+      spaceId,
+      member: { user: { email: { equals: email, mode: "insensitive" }, deactivatedAt: null } },
+    },
+    select: { userId: true },
+    take: 2,
+  });
+  // Two accounts that differ only in case are nobody in particular.
+  return found.length === 1 ? found[0]!.userId : null;
+}
+
+/** Whether every one of these addresses belongs to someone who is in the space now. */
+export async function areSpaceMemberEmails(
+  prisma: PrismaClient,
+  spaceId: string,
+  emails: readonly string[],
+): Promise<boolean> {
+  const wanted = new Set(emails.map((email) => email.toLowerCase()));
+  if (!wanted.size) return false;
+  const members = await prisma.spaceMember.findMany({
+    where: { spaceId, member: { user: { deactivatedAt: null } } },
+    select: { member: { select: { user: { select: { email: true } } } } },
+  });
+  for (const { member } of members) wanted.delete(member.user.email.toLowerCase());
+  return wanted.size === 0;
 }

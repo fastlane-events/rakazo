@@ -910,6 +910,19 @@ const pausedActionIds = (f: ReturnType<typeof fixture>) =>
     )[0]?.[0].blocks[0]?.actions as { id: string }[] | undefined
   )?.map((action) => action.id);
 
+/** Whether anyone in the space may answer the first card the run paused for. */
+const pausedForSpace = (f: ReturnType<typeof fixture>) =>
+  (
+    f.pauseRunForInput.mock.calls as unknown as [{ blocks: Array<Record<string, unknown>> }][]
+  )[0]?.[0].blocks[0]?.spaceMayAnswer === true;
+
+it("opens an ordinary approval to the whole space", async () => {
+  const f = fixture({ name: "create_space", builtin: true, trigger: "webhook" });
+  f.setCalls([{ args: { name: "Relay" }, executionId: "call-1" }]);
+  await f.run();
+  expect(pausedForSpace(f)).toBe(true);
+});
+
 describe("disabled builtins", () => {
   it("refuses a direct call before any effect or memory write", async () => {
     const f = fixture({
@@ -4914,6 +4927,7 @@ describe("user_computer_shell", () => {
       expect(f.instructions()).toContain(line);
       expect(isApprovalPausedResult(f.results[0])).toBe(true);
       expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+      expect(pausedForSpace(f)).toBe(false);
       expect(requests).toEqual([]);
     });
 
@@ -5870,6 +5884,7 @@ describe("a click that completes a purchase on a website", () => {
       const [{ blocks }] = f.pauseRunForInput.mock.calls[0] as unknown as [
         { blocks: Array<Record<string, unknown>> },
       ];
+      expect(pausedForSpace(f)).toBe(false);
       expect(blocks[0]).toMatchObject({
         kind: "ask",
         text: "Pay on shop.example.test?",

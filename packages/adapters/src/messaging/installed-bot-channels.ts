@@ -37,6 +37,12 @@ export class InstalledBotChannels implements MessagingBotChannels {
     return { id, name: person.name, isPrivate: true, isMember: true, ...connection.at };
   }
 
+  async emailOf(connection: { installationId: string; spaceId: string }, personId: string) {
+    const installation = await this.store.getById(connection.installationId);
+    if (!installation || installation.spaceId !== connection.spaceId) return null;
+    return (await this.provider.channels?.(installation.credential).emailOf?.(personId)) ?? null;
+  }
+
   private async connection(bot: { id: string; spaceId: string }) {
     if (!this.provider.channels || !this.store.forBot) return null;
     const installation = await this.store.forBot(this.provider.provider, bot);

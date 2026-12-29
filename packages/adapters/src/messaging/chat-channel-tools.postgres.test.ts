@@ -169,7 +169,7 @@ describePostgres("chat channel tools (PostgreSQL)", () => {
     ).resolves.toMatchObject({ error: expect.stringContaining("I can't see #design") });
   });
 
-  it("lets the member who linked the channel set it by asking, with no card", async () => {
+  it("lets anyone in the space set a channel by asking, with no card", async () => {
     const { ctx } = await chat(0, { userId: actors[0]!.userId, ownerStarted: true });
     const prepared = await prepareSetChannel(ctx, {
       channel: "#design",
@@ -216,8 +216,8 @@ describePostgres("chat channel tools (PostgreSQL)", () => {
     });
   });
 
-  it("holds anyone else's request on a card only the linking member's approval applies", async () => {
-    // A Slack message from someone else runs as the bot's owner, but not as owner-started.
+  it("holds a request from outside the space on a card, and applies it once approved", async () => {
+    // A Slack message from outside the space runs as the bot's owner, but not as owner-started.
     const { ctx, bot } = await chat(0, { userId: actors[0]!.userId, ownerStarted: false });
     const before = await design();
     const prepared = await prepareSetChannel(ctx, {
@@ -229,10 +229,7 @@ describePostgres("chat channel tools (PostgreSQL)", () => {
       heldForApproval: true,
       summary: {
         title: `Change how ${bot.name} works in #design?`,
-        lines: [
-          `${bot.name} will reply to only when mentioned in #design.`,
-          "Only the person who connected this chat can approve this.",
-        ],
+        lines: [`${bot.name} will reply to only when mentioned in #design.`],
         onceOnly: true,
       },
     });
@@ -241,20 +238,17 @@ describePostgres("chat channel tools (PostgreSQL)", () => {
         Record<string, unknown>
       >;
 
-    // Without an approval, or with one from someone else, nothing changes.
+    // Without an approval nothing changes.
     await expect(set(prepared.args)).resolves.toMatchObject({
       error: expect.stringContaining("Nothing was changed"),
     });
-    await expect(
-      set({ ...prepared.args, approvedByUserId: actors[1]!.userId }),
-    ).resolves.toMatchObject({ error: expect.stringContaining("Nothing was changed") });
     await expect(design()).resolves.toMatchObject({
       teamChatAmbientEnabled: before.teamChatAmbientEnabled,
     });
 
-    // The linking member's approval applies it.
+    // Any member's approval applies it, whoever linked the channel.
     await expect(
-      set({ ...prepared.args, approvedByUserId: actors[0]!.userId }),
+      set({ ...prepared.args, approvedByUserId: actors[1]!.userId }),
     ).resolves.toMatchObject({ saved: true, replies: "only when mentioned" });
     await expect(design()).resolves.toMatchObject({ teamChatAmbientEnabled: false });
   });

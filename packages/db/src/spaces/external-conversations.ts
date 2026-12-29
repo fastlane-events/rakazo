@@ -102,13 +102,13 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
       });
     },
 
-    /** The thread of a conversation the actor linked; only they answer what its runs wait on. */
-    async ownThread(
+    /** A conversation's thread, for anyone in its space; each card says who may answer it. */
+    async spaceThread(
       actor: Actor,
       externalConversationId: string,
     ): Promise<{ threadId: string; title: string }> {
       const conversation = await prisma.externalConversation.findFirst({
-        where: { id: externalConversationId, spaceId: actor.spaceId, userId: actor.userId },
+        where: { id: externalConversationId, spaceId: actor.spaceId },
         select: {
           displayName: true,
           bot: { select: { name: true } },
@@ -131,16 +131,16 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
       previousPolicy?: ExternalConversationPolicy,
       botId?: string,
     ): Promise<ExternalConversationPolicy> {
-      // Visible to the whole space, but the policy decides when the bot acts with the
-      // linking member's chat connection, so only that member changes it.
-      const owner = { id: externalConversationId, spaceId: actor.spaceId, userId: actor.userId };
+      // The space shares its bots, so anyone in it decides how one behaves in a channel. Which bot
+      // answers there stays with the member who linked it: the choices are their own bots.
+      const scope = { id: externalConversationId, spaceId: actor.spaceId };
       if (botId) {
         const choices = await botChoices(actor, externalConversationId);
         if (!choices.some((choice) => choice.id === botId)) throw new IsolationError();
       }
       const result = await prisma.externalConversation.updateMany({
         where: {
-          ...owner,
+          ...scope,
           ...(previousPolicy && {
             teamChatAmbientEnabled: previousPolicy.teamChatAmbientEnabled,
             teamChatRules: previousPolicy.teamChatRules,
@@ -152,7 +152,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
       if (result.count !== 1) {
         if (
           previousPolicy &&
-          (await prisma.externalConversation.findFirst({ where: owner, select: { id: true } }))
+          (await prisma.externalConversation.findFirst({ where: scope, select: { id: true } }))
         ) {
           throw new ClientError("CONFLICT", "This conversation changed. Reload its settings.");
         }

@@ -13,7 +13,7 @@ import {
   loadRunHistoryMessages,
   loadRunTurnState,
   readMessageBlocks,
-  teamChatRunFromOwner,
+  teamChatRunSenders,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { cloudAgentForActor } from "../../cloud-agents/cloud-agent-service.js";
@@ -36,6 +36,7 @@ import {
   ownChatProviders,
   withoutPersonalChatApps,
 } from "../../messaging/own-chat-apps.js";
+import { teamChatAsker } from "../../messaging/team-chat/team-chat-teammates.js";
 import { resolveMemberMainModel } from "../../models/model-roles.js";
 import {
   findConnectedModelCredential,
@@ -305,15 +306,25 @@ export async function loadRunRecords(
   const conversationThread = origin?.thread ?? thread;
   const teamChatConversationId =
     conversationRun.trigger === "messaging" ? conversationThread.externalConversationId : null;
-  const nonOwnerChatRun =
-    (isDelegatedRun(run.trigger) && !origin) ||
-    messagingChannelRun ||
-    (teamChatConversationId
-      ? !(await teamChatRunFromOwner(deps.prisma, {
+  const restrictedRun = (isDelegatedRun(run.trigger) && !origin) || messagingChannelRun;
+  const teamChatSenders =
+    teamChatConversationId && !restrictedRun
+      ? await teamChatRunSenders(deps.prisma, {
           externalConversationId: teamChatConversationId,
           sourceClientNonce: messagingSource?.clientNonce,
-        }))
-      : false);
+        })
+      : undefined;
+  const teamChatAskedBy = teamChatSenders
+    ? await teamChatAsker(
+        { prisma: deps.prisma, channels: deps.messaging?.channels },
+        { spaceId: run.spaceId, userId: conversationRun.userId },
+        teamChatSenders,
+      )
+    : undefined;
+  const nonOwnerChatRun =
+    restrictedRun || (teamChatAskedBy !== undefined && teamChatAskedBy !== "own");
+  // On the owner's account, but from someone in the space: it gets the bot's memory and no more.
+  const teammateChatRun = teamChatAskedBy === "teammate";
   const routineItems =
     run.trigger === "routine" &&
     run.routineId &&
@@ -394,6 +405,7 @@ export async function loadRunRecords(
     savedSkills,
     agentSkills,
     nonOwnerChatRun,
+    teammateChatRun,
     replaysToolHistory,
     ticketBoardEnabled,
     historySearchBeforeSeq,

@@ -35,6 +35,11 @@ When a bot needs a yes, it posts a card in the chat showing exactly what it want
 - **Always allow this tool**, or **Always allow** a site: stop asking for it.
 - **Deny**: the bot doesn't do it and carries on.
 
+In a [shared space](./spaces.md#share-a-space), anyone can allow or deny another person's card, and
+the audit log records who did. The action still uses the accounts of the person who asked, and
+**Always allow** then allows it just this time: everyone's list is their own. Cards for a payment, a
+saved login or card, a password or someone's own computer wait for that person.
+
 Cards never block the chat. Keep talking to the bot, and answer the card whenever you're ready. You
 get a notification when a bot is waiting on you, if notifications are on in the bot's settings.
 

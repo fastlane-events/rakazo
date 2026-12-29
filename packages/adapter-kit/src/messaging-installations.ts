@@ -51,6 +51,11 @@ export interface ChatChannelDirectory {
   findPeople(name: string): Promise<ChatPerson[]>;
   /** The id of the direct conversation with a person, opened when there is none. */
   openDirect(personId: string): Promise<string>;
+  /**
+   * The address the workspace itself holds for one of its own people; null for a bot, someone
+   * from another workspace, and a connection not allowed to read addresses.
+   */
+  emailOf?(personId: string): Promise<string | null>;
 }
 
 /** Finds and joins channels of the chat workspaces a bot is in. */
@@ -72,6 +77,11 @@ export interface MessagingBotChannels {
     bot: { id: string; spaceId: string },
     person: ChatPerson,
   ): Promise<BotChatChannel | null>;
+  /** See `ChatChannelDirectory.emailOf`; null too when the connection is not that space's. */
+  emailOf?(
+    connection: { installationId: string; spaceId: string },
+    personId: string,
+  ): Promise<string | null>;
 }
 
 export interface ChatReadOptions {

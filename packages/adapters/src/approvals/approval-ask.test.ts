@@ -16,6 +16,15 @@ describe("truncate", () => {
 });
 
 describe("buildApprovalAskBlock", () => {
+  it("is open to the space only when the call says so", () => {
+    expect(buildApprovalAskBlock("effect-1", "web_fetch", {}, [])).not.toHaveProperty(
+      "spaceMayAnswer",
+    );
+    expect(
+      buildApprovalAskBlock("effect-1", "web_fetch", {}, [], { spaceMayAnswer: true }),
+    ).toMatchObject({ approvalEffectId: "effect-1", spaceMayAnswer: true });
+  });
+
   const scopedBatch = {
     items: "calls",
     action: "path",

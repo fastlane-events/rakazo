@@ -184,3 +184,23 @@ it("keeps another member's waiting approval disabled", () => {
   expect(answerableAskMessageIds(snapshot, "owner")).toEqual(new Set(["approval"]));
   expect(answerableAskMessageIds(snapshot, "other")).toEqual(new Set());
 });
+
+it("offers an approval open to the space to every member, until it is answered or its run ends", () => {
+  const snapshot = (status: string, card: object = {}) => ({
+    activeRuns: [{ id: "run", status, userId: "owner" }],
+    messages: [
+      {
+        id: "approval",
+        runId: "run",
+        blocks: [{ kind: "ask", status: "pending", spaceMayAnswer: true, ...card }],
+      },
+    ],
+  });
+  expect(answerableAskMessageIds(snapshot("waiting_input"), "other")).toEqual(
+    new Set(["approval"]),
+  );
+  expect(answerableAskMessageIds(snapshot("running"), "other")).toEqual(new Set());
+  expect(
+    answerableAskMessageIds(snapshot("waiting_input", { status: "answered" }), "other"),
+  ).toEqual(new Set());
+});

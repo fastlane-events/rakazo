@@ -11,6 +11,7 @@ import {
   messagingChannelPrivacyBlock,
   messagingDmSurfaceNote,
   nonOwnerChatPrivacyBlock,
+  teammateChatBlock,
 } from "@rakazo/core";
 import { mayBeChannelMessage, parseComputerMode } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -441,8 +442,15 @@ export async function resolveRunCapabilities(
     resolveCheckpointModel,
     storedTurnCheckpoint,
   } = parts.saved;
-  const { bot, messagingChannelRun, nonOwnerChatRun, conversationRun, conversationThread, origin } =
-    parts.records;
+  const {
+    bot,
+    messagingChannelRun,
+    nonOwnerChatRun,
+    teammateChatRun,
+    conversationRun,
+    conversationThread,
+    origin,
+  } = parts.records;
   const { cloudAgentPromise, ownChatNote } = parts.connected;
   const { people } = parts.thread;
   const { credential, resolved, runModelId, runModelProvider, scripted, thinkingLevel } =
@@ -485,9 +493,11 @@ export async function resolveRunCapabilities(
         : null,
       messagingChannelRun
         ? messagingChannelPrivacyBlock()
-        : nonOwnerChatRun
-          ? nonOwnerChatPrivacyBlock()
-          : null,
+        : teammateChatRun
+          ? teammateChatBlock()
+          : nonOwnerChatRun
+            ? nonOwnerChatPrivacyBlock()
+            : null,
     ]
       .filter(Boolean)
       .join("\n\n") || undefined;
@@ -701,6 +711,7 @@ export async function selectRunTools(
     channelId,
     conversationRun,
     nonOwnerChatRun,
+    teammateChatRun,
     sourceBlocks,
     task,
     conversationThread,
@@ -809,6 +820,7 @@ export async function selectRunTools(
       cloudAgentCleanupEnabled,
       paymentWalletEnabled,
       messagingChannelRun: nonOwnerChatRun,
+      teammateChatRun,
       voiceCall,
       // Every member already got a message that names nobody, so a handoff only repeats it.
       disabledBuiltinTools: groupReplyOptional
@@ -872,14 +884,14 @@ export async function selectRunTools(
   // The task keeps the event note from when the run fired, even if the routine changes later.
   const hasMcpEventInput =
     run.trigger === "routine" && task.prompt.includes(ROUTINE_MCP_EVENT_NOTE_START);
-  const initiallyTainted =
+  const startsWithOutsideContent =
     run.trigger === BACKGROUND_HELPER_TRIGGER ||
     run.trigger === HELPER_RESULT_TRIGGER ||
-    !ownerStartedRun ||
     hasMcpEventInput ||
     Boolean(turnCheckpoint) ||
     Boolean(checkpointLoadError) ||
     historyReplaysOutsideContent(history);
+  const initiallyTainted = !ownerStartedRun || startsWithOutsideContent;
   // What Auto Review checks a call's targets against: a run someone else started carries their
   // words in its task, and replayed history the results earlier turns read.
   const initialOutsideText = [
@@ -919,6 +931,8 @@ export async function selectRunTools(
     trustLoaders,
     searchResultUrls,
     initiallyTainted,
+    // A teammate's own words may be remembered as they are; anything else outside may not.
+    memoryTainted: teammateChatRun ? startsWithOutsideContent : initiallyTainted,
     initialOutsideText,
     tools,
     unavailableToolReasons,

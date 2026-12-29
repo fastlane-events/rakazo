@@ -3,13 +3,15 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  areSpaceMemberEmails,
   asSystem,
   createDb,
   provisionMessagingIdentity,
   runAsSystem,
   runAsTenant,
+  spaceMemberByEmail,
   teamChatRunClientNonce,
-  teamChatRunFromOwner,
+  teamChatRunSenders,
 } from "@rakazo/db";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -141,9 +143,9 @@ describePostgres("messaging workspace installation (PostgreSQL)", () => {
           ...extra,
         },
       });
-    const fromOwner = (eventId: string) =>
+    const senders = (eventId: string) =>
       runAsSystem("check team chat sender", () =>
-        teamChatRunFromOwner(prisma, {
+        teamChatRunSenders(prisma, {
           externalConversationId: conversation.id,
           sourceClientNonce: teamChatRunClientNonce("slack", eventId),
         }),
@@ -154,11 +156,51 @@ describePostgres("messaging workspace installation (PostgreSQL)", () => {
     await message("E-MIXED", "T-TEST:U-INSTALLER", {
       batchContext: JSON.stringify({ prompt: "update", messageIds: [owner.id, coworker.id] }),
     });
-    expect(await fromOwner("E-OWNER")).toBe(true);
-    expect(await fromOwner("E-COWORKER")).toBe(false);
-    expect(await fromOwner("E-APP")).toBe(false);
-    expect(await fromOwner("E-MIXED")).toBe(false);
-    expect(await fromOwner("E-MISSING")).toBe(false);
+    const others = {
+      installationId: installation.id,
+      personIds: ["U-COWORKER"],
+      withOwner: false,
+    };
+    const ownerId = actors[0]!.userId;
+    expect(await senders("E-OWNER")).toEqual({ ownerId, owner: true, others: null });
+    expect(await senders("E-COWORKER")).toEqual({ ownerId, owner: false, others });
+    expect(await senders("E-APP")).toEqual({ ownerId: null, owner: false, others: null });
+    expect(await senders("E-MIXED")).toEqual({
+      ownerId,
+      owner: false,
+      others: { ...others, withOwner: true },
+    });
+    expect(await senders("E-MISSING")).toEqual({ ownerId: null, owner: false, others: null });
+  });
+
+  it("knows whose addresses are in a space", async () => {
+    const emailOf = async (userId: string) =>
+      (await asSystem(prisma).user.findUniqueOrThrow({ where: { id: userId } })).email;
+    const [member, stranger] = [await emailOf(actors[0]!.userId), await emailOf(actors[1]!.userId)];
+    const inSpace = (...emails: string[]) =>
+      runAsSystem("check space addresses", () =>
+        areSpaceMemberEmails(prisma, actors[0]!.spaceId, emails),
+      );
+    expect(await inSpace(member.toUpperCase())).toBe(true);
+    expect(await inSpace(stranger)).toBe(false);
+    expect(await inSpace(member, stranger)).toBe(false);
+    expect(await inSpace()).toBe(false);
+
+    // A run reads this as its own user, so row security has to let it.
+    const spaceId = actors[0]!.spaceId;
+    const accountOf = (email: string) =>
+      runAsTenant(actors[0]!, () => spaceMemberByEmail(prisma, spaceId, email));
+    expect(await accountOf(member.toUpperCase())).toBe(actors[0]!.userId);
+    expect(await accountOf(stranger)).toBeNull();
+    const deactivated = async (deactivatedAt: Date | null) =>
+      asSystem(prisma).user.update({ where: { id: actors[0]!.userId }, data: { deactivatedAt } });
+    await deactivated(new Date());
+    try {
+      expect(await accountOf(member)).toBeNull();
+      expect(await inSpace(member)).toBe(false);
+    } finally {
+      await deactivated(null);
+    }
   });
 
   it("forgets the previous installer when a reconnect names nobody", async () => {

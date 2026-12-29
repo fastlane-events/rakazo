@@ -56,6 +56,14 @@ export interface TeamChatDeps {
   judge?: TeamChatEngagementJudge;
   /** Whether a connected workspace still has the bot installed; unknown ids count as gone. */
   isInstallationActive?: (installationId: string) => Promise<boolean>;
+  /**
+   * The member of the space whose account a message runs on, when they and nobody else asked and
+   * have a model to run on. Without one it runs on the account of the bot's owner in the chat.
+   */
+  askingMember?: (
+    conversation: { id: string; spaceId: string },
+    clientNonce: string,
+  ) => Promise<string | null>;
   ambientDebounceMs?: number;
 }
 
@@ -267,17 +275,19 @@ export class TeamChat {
       ...(await reportedFiles(this.deps.prisma, conversation, batch?.fileMessageIds ?? [])),
     ];
     const link = (runId: string) => ({ status: "running", runId });
+    const clientNonce = teamChatRunClientNonce(conversation.provider, message.providerEventId);
+    const member = await this.deps.askingMember?.(conversation, clientNonce);
     let sent: Awaited<ReturnType<TeamChatDeps["events"]["sendUserMessage"]>>;
     try {
       sent = await this.deps.events.sendUserMessage({
         spaceId: conversation.spaceId,
         threadId: thread.id,
         botId: conversation.botId,
-        userId: conversation.userId,
+        userId: member ?? conversation.userId,
         blocks: [{ kind: "text", text: prompt }, ...fileBlocks],
         prompt,
         trigger: "messaging",
-        clientNonce: teamChatRunClientNonce(conversation.provider, message.providerEventId),
+        clientNonce,
         linkMessageToRun: true,
         allowParallelRun: true,
         claim: async (tx, { runId }) => {

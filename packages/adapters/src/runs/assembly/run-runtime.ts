@@ -28,6 +28,7 @@ import {
   createSecurityEventPruner,
   pruneRoutineItems,
   securityEventRetentionDays,
+  teamChatRunSenders,
 } from "@rakazo/db";
 import { cliModelRuntime } from "../../cli-models/runtime.js";
 import { reconcileCloudAgents } from "../../cloud-agents/cloud-agent-service.js";
@@ -51,12 +52,14 @@ import { createMessagingContextLoader } from "../../messaging/messaging-context.
 import { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import { TeamChat } from "../../messaging/team-chat/team-chat.js";
 import { ModelTeamChatEngagementJudge } from "../../messaging/team-chat/team-chat-judge.js";
+import { askingMember } from "../../messaging/team-chat/team-chat-teammates.js";
 import { modelCreditUsageLookup } from "../../model-credits/routing.js";
 import { createModelCreditReconciler } from "../../models/credits/model-credit-reconciler.js";
 import {
   deploymentModelUsageLookup,
   resolveDeploymentModel,
 } from "../../models/deployment-model.js";
+import { memberHasOwnModel } from "../../models/model-roles.js";
 import { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { createPageRevisions } from "../../pages/page-revision.js";
 import { reconcilePurchases } from "../../payments/purchase-poll.js";
@@ -347,6 +350,21 @@ export function createRunRuntime(
         events: deps.events,
         jobs: deps.jobs,
         isInstallationActive: isMessagingInstallationActive,
+        askingMember: async ({ id, spaceId }, sourceClientNonce) => {
+          const senders = await teamChatRunSenders(deps.prisma, {
+            externalConversationId: id,
+            sourceClientNonce,
+          });
+          const userId = await askingMember(
+            { prisma: deps.prisma, channels: messaging.channels },
+            spaceId,
+            senders,
+          );
+          if (!userId) return null;
+          const hasModel =
+            Boolean(env.deploymentModelKey) || (await memberHasOwnModel(deps, { userId, spaceId }));
+          return hasModel ? userId : null;
+        },
         judge: new ModelTeamChatEngagementJudge({
           prisma: deps.prisma,
           runtime,

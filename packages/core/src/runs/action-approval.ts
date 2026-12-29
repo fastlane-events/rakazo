@@ -112,6 +112,27 @@ const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   "set_child_instructions",
 ]);
 
+/** Tools that use one person's own money, saved secrets or computer. */
+const PERSONAL_APPROVAL_TOOLS = new Set([
+  "paid_request",
+  "request_purchase",
+  "service_call",
+  "request_secret",
+  "secret_request",
+  "forget_secret",
+  "user_computer_shell",
+  "user_computer_observe",
+  "user_computer_act",
+]);
+
+/**
+ * Whether anyone in a shared space may approve this tool for the person it works for. A call that
+ * pays or fills in a saved login or card stays that person's too, whatever the tool.
+ */
+export function spaceMayApproveTool(toolName: string): boolean {
+  return !PERSONAL_APPROVAL_TOOLS.has(toolName);
+}
+
 const READ_ONLY_CONNECTOR_PATTERN = /(^|[_-])(get|list|search|find|read)([_-]|$)/i;
 /** App slug before a hyphenated action: letters and digits, with at most one underscore. */
 const PLAIN_CONNECTOR_SLUG = /^[a-z0-9]+(?:_[a-z0-9]+)?$/;

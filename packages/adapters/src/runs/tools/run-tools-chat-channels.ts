@@ -66,15 +66,10 @@ export async function findChannel(
   );
 }
 
-/** The person talking is the one who linked the channel, so the change needs no card. */
-function linkerAsked(ctx: RunContext, linkedBy: string): boolean {
-  return ctx.source.ownerStartedRun && ctx.run.userId === linkedBy;
-}
-
 /**
- * Resolves the channel and the change before anything is saved. The member who linked the
- * channel, asking themselves, changes it at once, as in Settings; anyone else's request waits on
- * a card only that member can approve (see approveOwnerOnlyEffect).
+ * Resolves the channel and the change before anything is saved. Someone in the space, asking
+ * themselves, changes it at once, as in Settings; a request from outside the space waits on a card
+ * for someone in it to approve.
  */
 export async function prepareSetChannel(
   ctx: RunContext,
@@ -127,7 +122,7 @@ export async function prepareSetChannel(
     policy,
     previousPolicy: conversation.policy,
   };
-  const direct = linkerAsked(ctx, conversation.userId);
+  const direct = ctx.source.ownerStartedRun;
   return {
     args: request,
     summary: direct
@@ -153,7 +148,6 @@ function setChannelCard(
         ? [`${botName} will drop its earlier instructions for ${label}.`]
         : []),
       ...(instructions.added ? [`New instructions for ${label}: ${instructions.added}`] : []),
-      "Only the person who connected this chat can approve this.",
     ],
     onceOnly: true,
   };
@@ -203,13 +197,12 @@ export const chatChannelTools: ToolHandlers = {
     const request = storedRequest(call);
     if (!request)
       return call.finish({ error: "That request was incomplete. Nothing was changed." });
-    // Approval records who gave it; without one only the linking member asking themselves acts.
+    // Approval records who gave it; without one only a member asking themselves acts.
     const actorId =
       request.approvedByUserId ?? (ctx.source.ownerStartedRun ? ctx.run.userId : undefined);
     if (!actorId)
       return call.finish({
-        error:
-          "Only the person who connected this chat can change this, on its card. Nothing was changed.",
+        error: "Someone in the space has to approve this on its card first. Nothing was changed.",
       });
     try {
       await createExternalConversationRepos(ctx.deps.prisma).updatePolicy(
@@ -221,8 +214,7 @@ export const chatChannelTools: ToolHandlers = {
     } catch (error) {
       if (error instanceof IsolationError)
         return call.finish({
-          error:
-            "Only the person who connected this chat can change how I work there. Nothing was changed.",
+          error: "This chat is no longer connected here. Nothing was changed.",
         });
       if (error instanceof ClientError) return call.finish({ error: error.message });
       throw error;

@@ -271,9 +271,7 @@ async function commitAnswerRunInput(
       task: { select: { prompt: true } },
     },
   });
-  // An answer resumes the run with its user's credentials and rules, so in a shared space only
-  // that user answers its cards; anyone else's message starts a run of their own.
-  if (!run || run.userId !== input.answeredByUserId) return null;
+  if (!run) return null;
   const message = await tx.message.findFirst({
     where: {
       id: input.messageId,
@@ -287,6 +285,11 @@ async function commitAnswerRunInput(
   const { entry: pendingAskEntry, ask: pendingAsk } = found;
   const approvalAsk = isApprovalAskBlock(pendingAsk);
   const secretAsk = isSecretAskBlock(pendingAsk);
+  // An answer resumes the run with its user's credentials and rules. People in a space approve
+  // for each other, but only on a card that says so: secrets, payments and questions wait for the
+  // person who asked, and anyone else's message starts a run of their own.
+  const ownAnswer = run.userId === input.answeredByUserId;
+  if (!ownAnswer && !(approvalAsk && !secretAsk && pendingAsk.spaceMayAnswer)) return null;
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
   const selectedChoice = choiceAsk ? resolveAskChoice(input.answer, pendingAsk.actions) : undefined;
   const dismissed = Boolean(input.dismiss);
@@ -367,13 +370,13 @@ async function commitAnswerRunInput(
       if (
         approvalEffect.kind !== "update_bot" ||
         pendingAsk.instructionUpdate.botId !== run.botId ||
-        (approvalAnswer !== "allow" && approvalAnswer !== "deny") ||
-        run.userId !== input.answeredByUserId
+        (approvalAnswer !== "allow" && approvalAnswer !== "deny")
       )
         return null;
     }
-    if (input.answer === "always") {
-      if (run.userId !== input.answeredByUserId) return null;
+    // Standing rules are each person's own, so someone else's "always" approves this one call.
+    if (input.answer === "always" && !ownAnswer) approvalAnswer = "allow";
+    else if (input.answer === "always") {
       // A request to a site allows only that site. A batch allows its individual actions.
       const site = alwaysAllowedSite(approvalEffect);
       let tools: NonNullable<ReturnType<typeof storedBatchActions>> = [];

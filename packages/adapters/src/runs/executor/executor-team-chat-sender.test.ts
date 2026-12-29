@@ -1,4 +1,4 @@
-import type { AgentRunRequest, MemoryReadRequest } from "@rakazo/adapter-kit";
+import type { AgentRunRequest, MemoryReadRequest, MessagingBotChannels } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { createRunExecutor } from "./executor.js";
 import { executorDeps, fakeRuntime } from "./executor.test-support.js";
@@ -55,6 +55,12 @@ async function teamChatRun(input: {
   senders: Sender[];
   ownerAddress?: string | null;
   linkedAddresses?: string[];
+  /** Addresses the chat workspace holds for its people, by id; absent when it can't be asked. */
+  workspaceEmails?: Record<string, string> | "fails";
+  /** The account the run is on, when it is not the owner's. */
+  runsAs?: string;
+  /** Accounts in the bot's space. */
+  memberEmails?: string[];
   sharedChannel?: boolean;
   delegated?: "helper" | "helper_result";
   attachment?: boolean;
@@ -83,7 +89,7 @@ async function teamChatRun(input: {
     threadId: "thread-1",
     taskId: "task-1",
     spaceId: "space-1",
-    userId: "user-1",
+    userId: input.runsAs ?? "user-1",
     status: "queued",
     trigger: "messaging",
     sourceMessageId: "source-1",
@@ -106,7 +112,21 @@ async function teamChatRun(input: {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     $queryRaw: vi.fn(async () => []),
-    spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
+    spaceMember: {
+      findUnique: vi.fn(async () => ({ id: "member-1" })),
+      // Asked for one address (its account) or for all of them.
+      findMany: vi.fn(
+        async (args: { where: { member?: { user: { email?: { equals: string } } } } }) => {
+          const wanted = args.where.member?.user.email?.equals.toLowerCase();
+          return (input.memberEmails ?? [])
+            .filter((email) => !wanted || email === wanted)
+            .map((email) => ({
+              userId: `user-${email.split("@")[0]}`,
+              member: { user: { email } },
+            }));
+        },
+      ),
+    },
     user: { findUnique: vi.fn(async () => null) },
     run: {
       findFirst: vi.fn(async () => original),
@@ -324,7 +344,7 @@ async function teamChatRun(input: {
         workspaceId: "T1",
         // Keyed under the installation the channel came through.
         externalKey: "install-1:C1",
-        userId: run.userId,
+        userId: "user-1",
         botId: run.botId,
       })),
     },
@@ -348,10 +368,11 @@ async function teamChatRun(input: {
       ),
     },
     messagingInstallation: {
+      findMany: vi.fn(async () => []),
       findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
         input.ownerAddress === undefined || where.id !== "install-1"
           ? null
-          : { ownerAddress: input.ownerAddress, userId: run.userId, botId: run.botId },
+          : { ownerAddress: input.ownerAddress, userId: "user-1", botId: run.botId },
       ),
     },
     messagingIdentity: {
@@ -370,6 +391,21 @@ async function teamChatRun(input: {
   const executor = createRunExecutor(
     executorDeps({
       deploymentModelKey: "fixture-model-key",
+      ...(input.workspaceEmails && {
+        messaging: {
+          hasIdentity: async () => false,
+          channels: {
+            emailOf: async (
+              connection: { installationId: string; spaceId: string },
+              personId: string,
+            ) => {
+              expect(connection).toEqual({ installationId: "install-1", spaceId: "space-1" });
+              if (input.workspaceEmails === "fails") throw new Error("Slack is down");
+              return input.workspaceEmails?.[personId] ?? null;
+            },
+          } as unknown as MessagingBotChannels,
+        },
+      }),
       prisma: {
         ...prisma,
         $transaction: async (work: (tx: typeof prisma) => Promise<unknown>) => work(prisma),
@@ -412,6 +448,7 @@ async function teamChatRun(input: {
     sawPrivateReply: JSON.stringify(request.history).includes(PRIVATE_REPLY),
     sawChannelHistory: JSON.stringify(request.history).includes(CHANNEL_HISTORY),
     toldNonOwner: context.includes("someone other than your owner"),
+    toldTeammate: context.includes("This message is from a teammate"),
   };
 }
 
@@ -439,6 +476,82 @@ describe("team chat runs from people other than the owner", () => {
     });
     expect(result.sawOwnerState).toBe(false);
     expect(result.tools).not.toContain("remember");
+  });
+});
+
+describe("team chat runs from someone in the bot's space", () => {
+  const space = {
+    ownerAddress: "T1:U-OWNER",
+    workspaceEmails: { "U-PAT": "Pat@Example.test", "U-GUEST": "guest@example.test" },
+    memberEmails: ["owner@example.test", "pat@example.test"],
+  };
+  const pat = { senderId: "T1:U-PAT" };
+
+  it.each([
+    ["alone", [pat]],
+    ["beside the owner", [{ senderId: "T1:U-OWNER" }, pat]],
+  ])("have the bot's memory, %s", async (_who, senders) => {
+    const result = await teamChatRun({ ...space, senders });
+    expect(result.sawOwnerState).toBe(true);
+    expect(result.toldTeammate).toBe(true);
+    expect(result.toldNonOwner).toBe(false);
+    for (const tool of ownerOnlyTools) expect(result.tools).toContain(tool);
+  });
+
+  it("are that member's own run when they run on their account", async () => {
+    const result = await teamChatRun({ ...space, senders: [pat], runsAs: "user-pat" });
+    expect(result.sawOwnerState).toBe(true);
+    expect(result.toldTeammate).toBe(false);
+    expect(result.toldNonOwner).toBe(false);
+    for (const tool of [...ownerOnlyTools, "schedule_create"]) expect(result.tools).toContain(tool);
+  });
+
+  it.each<[string, Partial<Parameters<typeof teamChatRun>[0]>]>([
+    ["someone else", { senders: [{ senderId: "T1:U-GUEST" }] }],
+    ["the owner", { senders: [{ senderId: "T1:U-OWNER" }] }],
+    ["the member and the owner", { senders: [pat, { senderId: "T1:U-OWNER" }] }],
+    ["an app posting as the member", { senders: [{ ...pat, senderIsBot: true }] }],
+    ["a workspace that can't be asked", { workspaceEmails: "fails" }],
+  ])("give a run on a member's account nothing when it answers %s", async (_who, change) => {
+    const result = await teamChatRun({
+      ...space,
+      senders: [pat],
+      runsAs: "user-pat",
+      ...change,
+    });
+    expect(result.sawOwnerState).toBe(false);
+    for (const tool of ownerOnlyTools) expect(result.tools).not.toContain(tool);
+  });
+
+  it("keep what is the owner's own", async () => {
+    const result = await teamChatRun({ ...space, senders: [pat] });
+    // What the owner's accounts returned, and what would act as the owner later.
+    expect(result.sawOwnerToolResult).toBe(false);
+    for (const tool of ["schedule_create", "skill_create", "update_preferences", "read_email"])
+      expect(result.tools).not.toContain(tool);
+    expect(result.context).not.toContain("PRIVATE_SKILL_BODY");
+  });
+
+  it.each<[string, Partial<Parameters<typeof teamChatRun>[0]>]>([
+    ["a workspace guest who is not in the space", { senders: [{ senderId: "T1:U-GUEST" }] }],
+    ["someone whose address is unknown", { senders: [{ senderId: "T1:U-OTHER" }] }],
+    ["a teammate's id in another workspace", { senders: [{ senderId: "T-OTHER:U-PAT" }] }],
+    ["an app posting as a teammate", { senders: [{ ...pat, senderIsBot: true }] }],
+    ["a batch with a stranger in it", { senders: [pat, { senderId: "T1:U-GUEST" }] }],
+    ["someone who left the space", { memberEmails: ["owner@example.test"] }],
+    ["anyone while the workspace can't be asked", { workspaceEmails: "fails" }],
+    ["a shared messaging channel", { sharedChannel: true }],
+  ])("do not include %s", async (_who, change) => {
+    const result = await teamChatRun({ ...space, senders: [pat], ...change });
+    expect(result.sawOwnerState).toBe(false);
+    expect(result.toldTeammate).toBe(false);
+    for (const tool of ownerOnlyTools) expect(result.tools).not.toContain(tool);
+  });
+
+  it("share it with the helpers they start", async () => {
+    const result = await teamChatRun({ ...space, senders: [pat], delegated: "helper" });
+    expect(result.sawOwnerState).toBe(true);
+    expect(result.sawOwnerToolResult).toBe(false);
   });
 });
 

@@ -71,11 +71,26 @@ export type ApprovalCardOptions = {
   batch?: ToolBatch;
   /** The approval asks every time, so the card never offers Always allow. */
   onceOnly?: boolean;
+  /** Anyone in the space may answer; left out where the call uses what is one person's own. */
+  spaceMayAnswer?: boolean;
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
 };
 
 export function buildApprovalAskBlock(
+  effectId: string,
+  toolName: string,
+  args: Record<string, unknown>,
+  secrets: string[],
+  options?: ApprovalCardOptions,
+): MessageBlock {
+  const block = approvalAskBlock(effectId, toolName, args, secrets, options);
+  return options?.spaceMayAnswer && block.kind === "ask"
+    ? { ...block, spaceMayAnswer: true }
+    : block;
+}
+
+function approvalAskBlock(
   effectId: string,
   toolName: string,
   args: Record<string, unknown>,

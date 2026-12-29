@@ -192,6 +192,17 @@ export async function resolveMemberMainModel(
   return { ...primary, credential };
 }
 
+/** Whether a run on this member's account has a model of theirs to use. */
+export async function memberHasOwnModel(
+  deps: Parameters<typeof resolveMemberMainModel>[0],
+  scope: { userId: string; spaceId: string },
+): Promise<boolean> {
+  const main = await resolveMemberMainModel(deps, scope);
+  return Boolean(
+    main && (main.credential || main.creditOfferingId || main.organizationConnectionId),
+  );
+}
+
 /** Select configuration without loading secrets or applying a runtime-specific fallback. */
 export function selectConfiguredModel(input: {
   /** The bot's or the run's own model; null follows the main model. */

@@ -134,6 +134,7 @@ export async function createRunContext(
     approvedEffectReplays,
     connectorTools,
     initiallyTainted,
+    memoryTainted,
     myChatsAllowed,
     initialOutsideText,
     searchResultUrls,
@@ -167,6 +168,7 @@ export async function createRunContext(
     toolResults: new Map(),
     tainted: initiallyTainted,
     taintedBeyondOwnComputer: initiallyTainted,
+    memoryTainted,
     outsideText: initialOutsideText,
     // A resumed turn replaces this with the baseline its saved prompt was built from.
     ownInstructionsBaseline: bot.instructions ?? "",
@@ -206,6 +208,7 @@ export async function createRunContext(
       ownerStartedRun,
       meetingChat: parts.meetingChat,
       messagingChannelRun: nonOwnerChatRun,
+      teammateChatRun: parts.records.teammateChatRun,
       channelId,
       historySearchBeforeSeq,
       conversationThreadId: conversationThread.id,

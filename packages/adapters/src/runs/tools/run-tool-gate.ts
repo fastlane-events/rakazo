@@ -19,6 +19,7 @@ import {
   resolveActionApprovalForTools,
   SITE_SENDING_TOOLS,
   savedContextWriteNeedsReview,
+  spaceMayApproveTool,
   textEditsGiven,
   toolRequiresApproval,
   toolRequiresExplicitApproval,
@@ -65,6 +66,7 @@ import { CATALOG_LOAD, CATALOG_SEARCH } from "../../tools/lazy-tool-catalog.js";
 import { watchFromTool } from "../../tools/schedule-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
+  isMemoryWriteTainted,
   isRunTainted,
   nextMutatingEffectOccurrence,
   pauseForApproval,
@@ -299,7 +301,7 @@ export async function gateToolCall(
         (writesRoutinePrompt(args) || asksRoutineEvents(args.on) || changesMcpWatch))) &&
     (await isRunTainted(ctx));
   const savedContextWriteReviewed = await savedContextWriteNeedsReview(name, () =>
-    isRunTainted(ctx),
+    isMemoryWriteTainted(ctx),
   );
   // The page a call opens, or types into: opening one sends its whole URL to the site, like a
   // fetch, and typing sends the text to the site of the page the browser last reported.
@@ -442,8 +444,7 @@ export async function gateToolCall(
     ? await userComputerGate(ctx, approvalResolved.decision === "deny", name, args, mode)
     : planActionGate({
         resolved: approvalResolved,
-        // These cards are one person's consent (a space owner's, or the member who linked a
-        // channel), so even a space that never asks, or an Always allow rule, shows them.
+        // These cards are the consent of someone in the space (its owner, to join a workspace), so even a space that never asks, or an Always allow rule, shows them.
         mode: ownerOnlyCard ? "ask" : mode,
         mandatory: mandatoryInAnyRun || ownerOnlyCard,
         steerable:
@@ -717,6 +718,7 @@ export async function gateToolCall(
     batch: connectorTool?.batch,
     // A standing rule from this card would allow attachments without changing screen permissions.
     onceOnly: asksEveryTime || explicitApproval || attachesScreenshot,
+    spaceMayAnswer: !paying && spaceMayApproveTool(name),
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&

@@ -109,6 +109,7 @@ function setup(
     /** null leaves the judge out, as when no model is configured for it. */
     judge?: ((input: TeamChatEngagementInput) => Promise<TeamChatEngagementDecision>) | null;
     isInstallationActive?: (installationId: string) => Promise<boolean>;
+    askingMember?: () => Promise<string | null>;
   } = {},
 ) {
   const conversation = {
@@ -295,6 +296,7 @@ function setup(
     jobs: publisher,
     judge: options.judge === null ? undefined : { decide },
     isInstallationActive: options.isInstallationActive,
+    askingMember: options.askingMember,
     ambientDebounceMs: DEBOUNCE_MS,
   });
 
@@ -385,6 +387,23 @@ const file = (n: number): MessageBlock => ({
 });
 
 describe("TeamChat.startAgentRun", () => {
+  it.each([
+    ["the member who asked", "member-2", "member-2"],
+    ["the owner when no member is known", null, "owner-1"],
+  ])("runs on the account of %s", async (_who, member, userId) => {
+    const askingMember = vi.fn(async () => member);
+    const chat = setup({ askingMember });
+    const message = chat.record({ content: "Status?" });
+
+    await chat.teamChat.startAgentRun(message.id, ["received"]);
+
+    expect(chat.runSends()).toMatchObject([{ userId }]);
+    expect(askingMember).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "conversation-1", spaceId: "space-1" }),
+      chat.runSends()[0]!.clientNonce,
+    );
+  });
+
   it("settles a message whose run history retention already removed, so it stops retrying", async () => {
     const chat = setup();
     const message = chat.record({ content: "Status?" });

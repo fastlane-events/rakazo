@@ -29,6 +29,7 @@ import {
   resolveActionApprovalDetail,
   resolveActionApprovalForTools,
   savedContextWriteNeedsReview,
+  spaceMayApproveTool,
   toolRequiresApproval,
   toolRequiresExplicitApproval,
   toolResultTaintsRun,
@@ -1397,4 +1398,11 @@ describe("unattendedApprovalExpireAfterMs", () => {
       expect(unattendedApprovalExpireAfterMs(raw), String(raw)).toBe(30 * 60 * 1000);
     }
   });
+});
+
+it("keeps approvals about someone's money, secrets and own computer with them", () => {
+  for (const tool of ["paid_request", "service_call", "secret_request", "user_computer_shell"])
+    expect(spaceMayApproveTool(tool), tool).toBe(false);
+  for (const tool of ["update_bot", "send_email", "GMAIL_SEND_EMAIL"])
+    expect(spaceMayApproveTool(tool), tool).toBe(true);
 });

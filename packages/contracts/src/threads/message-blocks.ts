@@ -153,6 +153,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     kind: z.literal("ask"),
     text: z.string(),
     approvalEffectId: Id.optional(),
+    /** Anyone in the space may answer this approval; without it, only the person who asked. */
+    spaceMayAnswer: z.literal(true).optional(),
     outgoingDraft: OutgoingDraft.optional(),
     instructionUpdate: z
       .object({

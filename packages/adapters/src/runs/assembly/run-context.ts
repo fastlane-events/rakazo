@@ -239,6 +239,8 @@ export interface RunState {
    * can take several steps there without asking each time (see userComputerGate).
    */
   taintedBeyondOwnComputer?: boolean;
+  /** Outside content other than a teammate's own message entered (see isMemoryWriteTainted). */
+  memoryTainted?: boolean;
   /**
    * The text of the outside content this run read (tool results, the task of a run someone else
    * started, replayed history), normalized and capped, so Auto Review can tell which targets of a call only that
@@ -303,6 +305,8 @@ export interface RunSource {
   ownerStartedRun: boolean;
   meetingChat: boolean;
   messagingChannelRun: boolean;
+  /** A chat-app run someone in the bot's space started on the owner's account (see teamChatAsker). */
+  teammateChatRun?: boolean;
   channelId: string | undefined;
   historySearchBeforeSeq: number;
   /** See historyMyChatsAllowed; claimed outside steering still revokes it per call. */
@@ -464,6 +468,14 @@ export function pauseForSecret(ctx: RunContext) {
   return secretPausedToolResult();
 }
 
+/** What an earlier attempt read is not known to this one. */
+function hadEarlierAttempt({ deps, runId, state }: RunContext): Promise<boolean> {
+  state.earlierAttempt ??= deps.prisma.attempt
+    .count({ where: { runId } })
+    .then((count) => count > 1);
+  return state.earlierAttempt;
+}
+
 /** The owner chose Never ask for this space. */
 export async function neverAsks(ctx: RunContext) {
   return (await ctx.trust.loadAutoReviewPreference()).skipApprovals;
@@ -473,14 +485,25 @@ export async function isRunTainted(ctx: RunContext) {
   const { state } = ctx;
   // Own-computer output alone still leaves outside messages to check for.
   if (state.taintedBeyondOwnComputer) return true;
-  state.earlierAttempt ??= ctx.deps.prisma.attempt
-    .count({ where: { runId: ctx.runId } })
-    .then((count) => count > 1);
-  if ((await state.earlierAttempt) || (await ctx.trust.receivedOutsideMessage())) {
+  if ((await hadEarlierAttempt(ctx)) || (await ctx.trust.receivedOutsideMessage())) {
     state.tainted = true;
     state.taintedBeyondOwnComputer = true;
   }
   return state.tainted;
+}
+
+/**
+ * Like isRunTainted, but a teammate's own message does not count: members of the space write the
+ * bot's memory in the app too.
+ */
+export async function isMemoryWriteTainted(ctx: RunContext) {
+  const tainted = await isRunTainted(ctx);
+  if (!ctx.source.teammateChatRun) return tainted;
+  return (
+    ctx.state.memoryTainted !== false ||
+    (await hadEarlierAttempt(ctx)) ||
+    (await ctx.trust.receivedOutsideMessage())
+  );
 }
 
 /** Like isRunTainted, but the owner's own computer output does not count. */
@@ -499,6 +522,7 @@ export async function markReadOutsideContent(
   from?: { ownComputer: boolean },
 ) {
   ctx.state.tainted = true;
+  ctx.state.memoryTainted = true;
   if (!from?.ownComputer) ctx.state.taintedBeyondOwnComputer = true;
   if (content !== undefined)
     ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, content);

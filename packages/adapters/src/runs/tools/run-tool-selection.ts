@@ -106,6 +106,18 @@ const OWN_PROMPT_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "ask_user",
 ]);
 
+/** The bot's memory and notes, which everyone in its space shares. */
+const TEAMMATE_MEMORY_TOOLS: ReadonlySet<string> = new Set([
+  "remember",
+  "save_memory",
+  "recall_memory",
+  "reflect_memory",
+  "scratchpad_add",
+  "scratchpad_list",
+  "scratchpad_update",
+  "scratchpad_complete",
+]);
+
 /** The bot's own inbox, offered only in its owner's runs outside groups and channels. */
 const EMAIL_INBOX_TOOL_NAMES = new Set(["read_email", "delete_email"]);
 
@@ -216,6 +228,8 @@ export function selectBuiltinToolsForRun(options: {
   /** The deployment configured paid data services. */
   paidServicesEnabled?: boolean;
   messagingChannelRun: boolean;
+  /** A messagingChannelRun someone in the bot's space started: it keeps the memory tools. */
+  teammateChatRun?: boolean;
   /** Hanging up is only offered to a turn the caller spoke on a live call. */
   voiceCall?: boolean;
   /** Built-in names this bot turned off. Unknown names are ignored. */
@@ -339,6 +353,7 @@ export function selectBuiltinToolsForRun(options: {
       (!options.ownPromptOnly || OWN_PROMPT_ONLY_TOOLS.has(tool.name)) &&
       (options.meetingTranscriptsAvailable || tool.name !== READ_MEETING_TRANSCRIPT) &&
       (!options.messagingChannelRun ||
+        (options.teammateChatRun && TEAMMATE_MEMORY_TOOLS.has(tool.name)) ||
         (!SCHEDULE_TOOL_NAMES.has(tool.name) &&
           !SKILL_TOOL_NAMES.has(tool.name) &&
           ![

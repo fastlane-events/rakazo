@@ -5,6 +5,7 @@ import {
   messagingChannelPrivacyBlock,
   messagingDmSurfaceNote,
   nonOwnerChatPrivacyBlock,
+  teammateChatBlock,
 } from "@rakazo/core";
 import { promptSourceVersion } from "@rakazo/core/node/prompt-source-version";
 import { teamWorkspaceInstruction } from "../../computers/screens/computer-support.prompt.js";
@@ -77,6 +78,7 @@ export function promptVersionParts() {
       messagingDmSurfaceNote(),
       messagingChannelPrivacyBlock(),
       nonOwnerChatPrivacyBlock(),
+      teammateChatBlock(),
     ],
     voiceCall: toolSets.map((disabled) => voiceCallInstruction(disabled)),
     identity: ["user", "created"].map((trigger) => runIdentityInstruction(bot, trigger)),

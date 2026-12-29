@@ -4,20 +4,29 @@ type AskSnapshot = {
   messages: readonly {
     id: string;
     runId?: string | null;
-    blocks: readonly { kind: string; status?: string; input?: string; approvalEffectId?: string }[];
+    blocks: readonly {
+      kind: string;
+      status?: string;
+      input?: string;
+      approvalEffectId?: string;
+      spaceMayAnswer?: boolean;
+    }[];
   }[];
   run?: { id: string; status: string; userId?: string } | null;
   activeRuns?: readonly { id: string; status: string; userId?: string }[];
 };
 
+/** The cards this person may answer: their own runs', and approvals open to the whole space. */
 export function answerableAskMessageIds(
   snapshot: AskSnapshot | null,
   userId?: string,
 ): Set<string> {
   const answerable = new Set<string>();
   if (!snapshot) return answerable;
-  const ownRuns = (snapshot.activeRuns ?? (snapshot.run ? [snapshot.run] : [])).filter(
-    (run) => !userId || run.userId === userId,
+  const runs = snapshot.activeRuns ?? (snapshot.run ? [snapshot.run] : []);
+  const ownRuns = runs.filter((run) => !userId || run.userId === userId);
+  const waitingInSpace = new Set(
+    runs.filter((run) => run.status === "waiting_input").map((run) => run.id),
   );
   const runIds = (status: string) =>
     new Set(ownRuns.filter((run) => run.status === status).map((run) => run.id));
@@ -26,9 +35,13 @@ export function answerableAskMessageIds(
   const runningRunIds = runIds("running");
   for (const message of snapshot.messages) {
     if (!message.runId) continue;
+    const openToSpace = message.blocks.some(
+      (block) => block.kind === "ask" && block.spaceMayAnswer && block.status !== "answered",
+    );
     const pending = (kind: string, open: (status?: string) => boolean) =>
       message.blocks.some((block) => block.kind === kind && open(block.status));
     if (
+      (waitingInSpace.has(message.runId) && openToSpace) ||
       (waitingRunIds.has(message.runId) && pending("ask", (status) => status !== "answered")) ||
       (runningRunIds.has(message.runId) &&
         pending("tool_question", (status) => status === "pending"))

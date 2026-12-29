@@ -66,8 +66,10 @@ set the new bot up again there.
 ### What stays each person's own
 
 Each person keeps their own models, connected accounts, MCP servers, skills, vault and approval
-rules, and pays for their own runs. A bot uses the accounts of whoever messaged it, and only that
-person answers the questions it asks them. A routine runs with its owner's accounts; editing
+rules, and pays for their own runs. A bot uses the accounts of whoever messaged it. Anyone in the
+space can answer its [approval cards](./approvals.md#approval-cards), whoever it was working for.
+Passwords and other secrets, payments, saved logins, someone's own computer and plain questions stay
+with the person it is working for. A routine runs with its owner's accounts; editing
 someone's routine makes it yours. A bot only offers to call the person who made it.
 
 ### Leaving

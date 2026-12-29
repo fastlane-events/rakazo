@@ -18,6 +18,7 @@ import {
   SpaceOwnerRequiredError,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadWaitingAskMessages } from "./thread-message-pages.js";
 import type { ThreadTarget } from "./thread-target.js";
 import { sendThreadMessage } from "./thread-target.js";
 
@@ -973,6 +974,75 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     },
   );
 
+  it.each([
+    ["approves a colleague's card open to the space", { spaceMayAnswer: true as const }, true],
+    ["can't touch a colleague's card that isn't", {}, false],
+  ])("a member %s", async (_what, open, answers) => {
+    const colleague = await system.user.create({
+      data: {
+        id: randomUUID(),
+        name: "Colleague",
+        email: `colleague-${randomUUID()}@example.test`,
+        emailVerified: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    const effectId = randomUUID();
+    const fixture = await waitingCard(
+      {
+        kind: "ask",
+        text: "Send this?",
+        status: "pending",
+        approvalEffectId: effectId,
+        actions: [
+          { id: "allow", label: "Allow once" },
+          { id: "deny", label: "Deny" },
+        ],
+        ...open,
+      },
+      threadId,
+      botId,
+      "messaging",
+      colleague.id,
+    );
+    await system.externalEffect.create({
+      data: {
+        id: effectId,
+        spaceId: actor.spaceId,
+        runId: fixture.run.id,
+        idempotencyKey: approvalEffectKey(fixture.run.id, "connector_write", {}),
+        kind: "connector_write",
+        status: "intended",
+        request: {},
+      },
+    });
+    const waiting = () =>
+      runAsTenant(actor, () => loadWaitingAskMessages(prisma, threadId, actor.userId));
+
+    expect((await waiting()).map(({ id }) => id)).toEqual(answers ? [fixture.message.id] : []);
+    await expect(
+      runAsTenant(actor, () =>
+        answerRunInput(prisma, {
+          spaceId: actor.spaceId,
+          threadId,
+          runId: fixture.run.id,
+          messageId: fixture.message.id,
+          answeredByUserId: actor.userId,
+          answer: "allow",
+        }),
+      ),
+    ).resolves.toBe(answers);
+    if (answers) {
+      // Approved, and the run goes on as the colleague who asked.
+      await expect(
+        system.run.findUniqueOrThrow({ where: { id: fixture.run.id } }),
+      ).resolves.toMatchObject({ status: "queued", userId: colleague.id });
+      expect(await waiting()).toEqual([]);
+    } else await expectPending(fixture);
+    await system.user.delete({ where: { id: colleague.id } });
+  });
+
   it("lets only a space owner approve adding the bot to Slack, and records who did", async () => {
     const effectId = randomUUID();
     const fixture = await waitingCard({
@@ -1036,7 +1106,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     ).resolves.toMatchObject({ status: "queued" });
   });
 
-  it("lets only the member who linked a channel approve changing it there", async () => {
+  it("lets anyone in the space approve changing a channel, and records who did", async () => {
     const effectId = randomUUID();
     const fixture = await waitingCard({
       kind: "ask",
@@ -1083,20 +1153,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
         }),
       );
 
-    // Someone else linked the channel: this member's approval is refused and nothing moves.
-    await expect(approve()).rejects.toThrow("Only the person who connected this chat");
-    await expect(
-      system.externalEffect.findUniqueOrThrow({ where: { id: effectId } }),
-    ).resolves.toMatchObject({ status: "intended", request });
-    await expect(
-      system.run.findUniqueOrThrow({ where: { id: fixture.run.id } }),
-    ).resolves.toMatchObject({ status: "waiting_input" });
-
-    // The member who linked it approves, and the replay acts as them.
-    await system.externalConversation.update({
-      where: { id: conversation.id },
-      data: { userId: actor.userId },
-    });
+    // Someone else linked the channel; the space shares it, and the request records who approved.
     await expect(approve()).resolves.toBe(true);
     const approved = { ...request, approvedByUserId: actor.userId };
     await expect(

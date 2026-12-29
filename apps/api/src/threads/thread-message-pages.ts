@@ -1,6 +1,7 @@
 import type { MessageAuthor, ThreadMessage, ThreadMessagePage } from "@rakazo/contracts";
 import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
 import {
+  answerableAskMessageIds,
   BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
@@ -103,10 +104,11 @@ export async function loadMessagePage(
   }
 }
 
-/** The thread's messages with a card a waiting run still needs answered, oldest first. */
+/** The thread's messages with a waiting run's card this person can answer, oldest first. */
 export async function loadWaitingAskMessages(
   prisma: PrismaClient,
   threadId: string,
+  userId: string,
 ): Promise<ThreadMessage[]> {
   // A background helper's card sits under the message that started it, as the snapshot finds it.
   const runs = await prisma.run.findMany({
@@ -114,7 +116,7 @@ export async function loadWaitingAskMessages(
       status: "waiting_input",
       OR: [{ threadId }, { trigger: BACKGROUND_HELPER_TRIGGER, sourceMessage: { threadId } }],
     },
-    select: { id: true },
+    select: { id: true, status: true, userId: true },
   });
   if (runs.length === 0) return [];
   const rows = await prisma.message.findMany({
@@ -122,11 +124,20 @@ export async function loadWaitingAskMessages(
     orderBy: { seq: "asc" },
     include: { replyTo: { select: replySelection } },
   });
+  const answerable = answerableAskMessageIds(
+    {
+      activeRuns: runs,
+      messages: rows.map((row) => ({
+        id: row.id,
+        runId: row.runId,
+        blocks: storedMessageBlocks(row),
+      })),
+    },
+    userId,
+  );
   return toThreadMessages(
     prisma,
-    rows.filter((row) =>
-      storedMessageBlocks(row).some((block) => block.kind === "ask" && block.status !== "answered"),
-    ),
+    rows.filter((row) => answerable.has(row.id)),
   );
 }
 

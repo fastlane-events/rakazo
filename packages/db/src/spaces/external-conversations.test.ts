@@ -100,13 +100,13 @@ describe("createExternalConversationRepos", () => {
     };
     await expect(repos.updatePolicy(actor, "ext-1", policy)).resolves.toEqual(policy);
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "ext-1", spaceId: "space-1", userId: "user-1" },
+      where: { id: "ext-1", spaceId: "space-1" },
       data: policy,
     });
   });
 
   it("rejects a changed policy using the previous policy in the atomic update", async () => {
-    const owner = { id: "ext-1", spaceId: actor.spaceId, userId: actor.userId };
+    const owner = { id: "ext-1", spaceId: actor.spaceId };
     const previousPolicy = {
       teamChatAmbientEnabled: null,
       teamChatRules: "Reply after lunch.",
@@ -169,7 +169,7 @@ describe("createExternalConversationRepos", () => {
     await expect(own.botChoices(actor, "ext-1")).resolves.toEqual(bots);
     await own.updatePolicy(actor, "ext-1", policy, undefined, "bot-2");
     expect(updateMany).toHaveBeenLastCalledWith({
-      where: { id: "ext-1", spaceId: "space-1", userId: "user-1" },
+      where: { id: "ext-1", spaceId: "space-1" },
       data: { ...policy, botId: "bot-2" },
     });
     await expect(
@@ -182,14 +182,14 @@ describe("createExternalConversationRepos", () => {
     expect(updateMany).toHaveBeenCalledTimes(1);
   });
 
-  it("gives a conversation's thread only to the member who linked it", async () => {
+  it("gives a conversation's thread to anyone in its space, and nobody outside it", async () => {
     const findFirst = vi.fn(async () => null);
     const repos = createExternalConversationRepos({
       externalConversation: { findFirst },
     } as never);
-    await expect(repos.ownThread(actor, "ext-1")).rejects.toBeInstanceOf(IsolationError);
+    await expect(repos.spaceThread(actor, "ext-1")).rejects.toBeInstanceOf(IsolationError);
     expect(findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "ext-1", spaceId: "space-1", userId: "user-1" } }),
+      expect.objectContaining({ where: { id: "ext-1", spaceId: "space-1" } }),
     );
   });
 });

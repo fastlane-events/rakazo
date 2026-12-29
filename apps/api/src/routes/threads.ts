@@ -723,14 +723,17 @@ export function threadsRoutes(ctx: RouterContext) {
         ),
       ),
       asks: authed.externalConversations.asks.handler(async ({ context, input }) => {
-        const { threadId, title } = await createExternalConversationRepos(deps.prisma).ownThread(
+        const { threadId, title } = await createExternalConversationRepos(deps.prisma).spaceThread(
           context.actor,
           input.externalConversationId,
         );
-        return { title, messages: await loadWaitingAskMessages(deps.prisma, threadId) };
+        return {
+          title,
+          messages: await loadWaitingAskMessages(deps.prisma, threadId, context.actor.userId),
+        };
       }),
       answer: authed.externalConversations.answer.handler(async ({ context, input }) => {
-        const { threadId } = await createExternalConversationRepos(deps.prisma).ownThread(
+        const { threadId } = await createExternalConversationRepos(deps.prisma).spaceThread(
           context.actor,
           input.externalConversationId,
         );
