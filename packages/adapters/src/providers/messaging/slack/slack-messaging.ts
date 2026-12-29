@@ -50,6 +50,7 @@ export const slackMessaging = defineMessagingPlatform({
       capabilities: { direct: true, groups: true, receipt: "reaction" },
       adapter,
       enrichTeamRoom: enrichSlackTeamRoom,
+      sentAsPerson: (raw) => slackSentAsPerson(adapter, raw),
       enrichReaction: enrichSlackReaction,
       redeliveryKeys: slackRedeliveryKeys,
       isPermanentSendError: (error) => SLACK_PERMANENT_ERRORS.has(slackPlatformError(error) ?? ""),
@@ -128,6 +129,22 @@ export function enrichSlackTeamRoom(
     enrichment.kind = eventType === "app_mention" || base.mentionsBot ? "mention" : "ambient";
   }
   return enrichment;
+}
+
+/**
+ * An app with a person's own token posts as that person: Slack sets both `bot_id` and the person's
+ * `user`. A bot's own post names its bot account there, or no account at all.
+ */
+export async function slackSentAsPerson(
+  adapter: Pick<Adapter, "getUser">,
+  raw: unknown,
+): Promise<boolean> {
+  const root = asRecord(raw) ?? {};
+  const event = asRecord(root.event) ?? root;
+  const userId = stringField(event, "user");
+  if (!userId || userId === "USLACKBOT" || event.subtype === "bot_message") return false;
+  const user = await adapter.getUser?.(userId);
+  return user?.isBot === false;
 }
 
 /** Where a `reaction_added` event belongs; `event_ts` tells each reaction from its redelivery. */

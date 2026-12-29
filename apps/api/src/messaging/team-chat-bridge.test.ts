@@ -88,6 +88,7 @@ function matches(row: object, where: Where = {}): boolean {
     const operator = condition as Where;
     if ("in" in operator) return (operator.in as unknown[]).includes(value);
     if ("not" in operator) return !equal(value, operator.not);
+    if ("gte" in operator) return compare(value, operator.gte) >= 0;
     return value !== null && typeof value === "object" && matches(value, operator);
   });
 }
@@ -218,6 +219,7 @@ function setup(
       findUnique: async ({ where }: FindArgs) => query(externalRows(), { where })[0] ?? null,
       findFirst: async (args: FindArgs) => query(externalRows(), args)[0] ?? null,
       findMany: async (args: FindArgs) => query(externalRows(), args),
+      count: async (args: FindArgs) => query(externalRows(), args).length,
       create: async ({ data }: { data: Partial<ExternalMessageRow> }) => {
         const duplicate = [...externalMessages.values()].some(
           (row) =>
@@ -529,6 +531,33 @@ describe("TeamChatBridge.receive", () => {
       const other = await reply(`Ev-other-${index}`, fields);
       expect(other.kind).toBe("ambient");
     }
+  });
+
+  it("answers what an app posts as a person in its thread, up to a limit and never as that person", async () => {
+    const chat = setup();
+    await chat.bridge.receive(inbound({ replyThreadId: "1700.1" }));
+    const kinds: string[] = [];
+    for (let index = 0; index < 6; index += 1) {
+      const target = await chat.bridge.receive(
+        inbound({
+          eventId: `Ev-app-${index}`,
+          kind: "ambient",
+          replyThreadId: "1700.1",
+          content: "Read the recap",
+          senderIsBot: true,
+          sentAsPerson: true,
+        }),
+      );
+      kinds.push(target.kind);
+      expect(chat.row(target.externalMessageId)?.senderIsBot).toBe(true);
+    }
+    expect(kinds).toEqual([...Array(5).fill("follow_up"), "ambient"]);
+
+    // The person typing it themselves is never held back.
+    const typed = await chat.bridge.receive(
+      inbound({ eventId: "Ev-typed", kind: "ambient", replyThreadId: "1700.1", content: "Go on" }),
+    );
+    expect(typed.kind).toBe("follow_up");
   });
 
   it("records one row and starts one run for a repeated provider event", async () => {

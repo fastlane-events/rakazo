@@ -161,6 +161,8 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
     raw: unknown,
     base: MessagingInboundMessage,
   ) => Partial<MessagingInboundMessage>;
+  /** Whether an app posted this message under a real person's own account rather than as a bot. */
+  sentAsPerson?: (raw: unknown) => Promise<boolean>;
   /**
    * Team-room fields of an emoji reaction someone added, from its raw payload and the adapter's
    * thread id. The surface delivers reactions only for platforms that set this.
@@ -247,6 +249,8 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
         await fillAttachmentSizes(platform, message);
         const event = this.toInbound(mounted, thread.id, thread.isDM, message);
         if (!event) return;
+        if (event.senderIsBot && !event.isDirect && (await platform.sentAsPerson?.(message.raw)))
+          event.sentAsPerson = true;
         try {
           await this.sink?.(event);
         } catch (error) {

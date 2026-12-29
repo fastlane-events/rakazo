@@ -34,6 +34,10 @@ export interface TeamChatBridgeDeps {
 /** A person or group mentioned in a message, as Slack ids or as plain "@name" text. */
 const MENTIONS_SOMEONE = /<[@!]|(^|[\s(])@[\p{L}\p{N}]/u;
 
+/** Replies an app may post as a person in one thread before the bot stops answering them. */
+const APP_FOLLOW_UP_LIMIT = 5;
+const APP_FOLLOW_UP_WINDOW_MS = 10 * 60_000;
+
 type TargetBot = { id: string; spaceId: string; userId: string };
 
 export type TeamChatInboundTarget = {
@@ -119,21 +123,22 @@ export class TeamChatBridge {
 
   /**
    * A person's reply in a thread where the bot was addressed before is for the bot too, unless it
-   * mentions someone or the channel is set to mentions only. The thread is looked up across the
+   * mentions someone or the channel is set to mentions only. What an app posts under a person's own
+   * account counts too, up to a limit so an app that answers the bot cannot keep it going. The thread is looked up across the
    * bot's connections to the workspace, so one that was made again still knows its threads.
    */
   private async asFollowUp(message: TeamChatInboundMessage): Promise<TeamChatInboundMessage> {
     if (
       message.kind !== "ambient" ||
       !message.replyThreadId ||
-      message.senderIsBot ||
+      (message.senderIsBot && !message.sentAsPerson) ||
       message.isReaction ||
       MENTIONS_SOMEONE.test(message.content)
     )
       return message;
     const { id: botId, spaceId } = await this.loadTarget();
     const workspace = { provider: this.deps.providerId, workspaceId: message.workspaceId };
-    const [addressed, conversation] = await Promise.all([
+    const [addressed, conversation, sentByApps] = await Promise.all([
       this.deps.prisma.externalMessage.findFirst({
         where: {
           replyThreadId: message.replyThreadId,
@@ -148,8 +153,20 @@ export class TeamChatBridge {
         },
         select: { teamChatAmbientEnabled: true },
       }),
+      message.senderIsBot
+        ? this.deps.prisma.externalMessage.count({
+            where: {
+              replyThreadId: message.replyThreadId,
+              kind: "follow_up",
+              senderIsBot: true,
+              createdAt: { gte: new Date(Date.now() - APP_FOLLOW_UP_WINDOW_MS) },
+              externalConversation: { ...workspace, botId, spaceId },
+            },
+          })
+        : 0,
     ]);
     if (!addressed || conversation?.teamChatAmbientEnabled === false) return message;
+    if (sentByApps >= APP_FOLLOW_UP_LIMIT) return message;
     return { ...message, kind: "follow_up" };
   }
 

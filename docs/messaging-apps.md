@@ -85,7 +85,9 @@ You can also set up channels by asking the bot in chat, instead of in a channel'
 
 Mention the bot to bring it into a thread. After that it reads every reply there as meant for it, so
 nobody has to mention it again; it stays out of messages that mention someone else, and of channels
-set to answer only when mentioned.
+set to answer only when mentioned. A message another app posts under someone's own account counts as
+theirs, at most five in ten minutes per thread, but never as the owner's approval. Posts from other
+bots stay ignored.
 
 The bot can also write to your colleagues itself. Ask it, in its chat or in Slack, to "ask Killian
 for the event photo": it sends Killian a direct message under its own name, asks on when something
