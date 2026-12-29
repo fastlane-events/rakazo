@@ -347,12 +347,16 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
         retryAfterMs: null,
       });
     }
-    const text = outbound?.markdown ? { markdown: request.body } : request.body;
+    const text = request.files?.length
+      ? { markdown: request.body, files: request.files.map(postableFile) }
+      : outbound?.markdown
+        ? { markdown: request.body }
+        : request.body;
     try {
       const threadId = toAdapterThreadId(mounted, request.threadId);
       const postOnce = mounted.platform.postOnce;
       const sent =
-        postOnce && request.idempotencyKey && !attachment
+        postOnce && request.idempotencyKey && !attachment && !request.files?.length
           ? await postOnce(threadId, text, request.idempotencyKey)
           : await mounted.chat
               .thread(threadId)
@@ -649,6 +653,24 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
   }
 }
 
+function postableFile({ name, mimeType, data }: MessagingOutboundAttachment) {
+  return {
+    data: Buffer.from(data.buffer, data.byteOffset, data.byteLength),
+    filename: /\.\w{2,5}$/.test(name) ? name : `${name}${EXTENSIONS[mimeType] ?? ""}`,
+    mimeType,
+  };
+}
+
+/** A chat app tells a picture by its file name, which a bot may leave without an ending. */
+const EXTENSIONS: Record<string, string> = {
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/gif": ".gif",
+  "image/webp": ".webp",
+  "application/pdf": ".pdf",
+  "video/mp4": ".mp4",
+};
+
 /**
  * One file as its own message. A platform that declares its photo limits shows a common image
  * format under that size inline; everything else is uploaded as a document.
@@ -658,14 +680,15 @@ function attachmentMessage(
   body: string,
   file: MessagingOutboundAttachment,
 ): PostableMarkdown {
-  const data = Buffer.from(file.data.buffer, file.data.byteOffset, file.data.byteLength);
+  const posted = postableFile(file);
+  const { data } = posted;
   if (photo && data.byteLength <= photo.maxBytes && photo.types.has(file.mimeType)) {
     return {
       markdown: body,
       attachments: [{ type: "image", data, name: file.name, mimeType: file.mimeType }],
     };
   }
-  return { markdown: body, files: [{ data, filename: file.name, mimeType: file.mimeType }] };
+  return { markdown: body, files: [posted] };
 }
 
 /** Time the platform has to tell a message's file sizes, within its webhook. */

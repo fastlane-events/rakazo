@@ -21,6 +21,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { MessagingSendError } from "./chat-sdk-surface.js";
+import { loadTeamReplyFiles } from "./team-chat/team-chat-delivery.js";
 
 /**
  * Margin under vendor consecutive-outbound caps (sendblue enforces one hard):
@@ -664,11 +665,58 @@ export class MessagingOutboundQueue {
       if (source && (await accountDeactivated(this.deps.prisma, source.thread.userId)))
         return { kind: "failed" };
     }
+    const { files, missing } = await this.teamReplyFiles(row, context);
+    const notice = missing.map((name) => `Could not send "${name}".`).join("\n");
     const sent = await this.deps.messaging.sendToThread(
-      { threadId: row.threadId, body: row.body, idempotencyKey: row.idempotencyKey },
+      {
+        threadId: row.threadId,
+        body: [row.body, notice].filter(Boolean).join("\n\n"),
+        idempotencyKey: row.idempotencyKey,
+        ...(files.length ? { files } : {}),
+      },
       context,
     );
     return { kind: "sent", handle: sent.handle };
+  }
+
+  /** The files a team-chat reply's run showed; they go in one message with its last text part. */
+  private async teamReplyFiles(
+    row: LaneRow,
+    context: AdapterContext,
+  ): Promise<{ files: MessagingOutboundAttachment[]; missing: string[] }> {
+    const files: MessagingOutboundAttachment[] = [];
+    const missing: string[] = [];
+    const none = { files, missing };
+    const next = row.kind === "team" ? nextTeamReplyPart(row.idempotencyKey) : null;
+    if (!next || !row.sourceMessageId) return none;
+    if (!this.platformFor(row.threadId!.split(/[~:]/)[0]!)?.capabilities.files) return none;
+    const { prisma } = this.deps;
+    if (await prisma.messagingOutbound.findUnique({ where: { idempotencyKey: next } })) return none;
+    const { ids, spaceId } = await loadTeamReplyFiles(prisma, row.sourceMessageId);
+    for (const id of ids) {
+      // Scoped to the reply's Space: delivery runs across every Space.
+      const artifact = await prisma.artifact.findFirst({
+        where: { id, spaceId },
+        select: { name: true, mimeType: true, storageKey: true, userId: true },
+      });
+      // Deleted since the bot showed it.
+      if (!artifact) continue;
+      try {
+        const data = await this.deps.artifacts.get(artifact.storageKey, {
+          ...context,
+          spaceId,
+          userId: artifact.userId,
+        });
+        files.push({ name: artifact.name, mimeType: artifact.mimeType, data });
+      } catch (error) {
+        // The reply still goes, and says what is not with it.
+        getLogger().warn("messaging reply file could not be read", {
+          reason: error instanceof Error ? error.message : String(error),
+        });
+        missing.push(artifact.name);
+      }
+    }
+    return { files, missing };
   }
 
   /** Never fails the send: the message is already out, so a lost count must not resend it. */
@@ -849,6 +897,13 @@ export async function applyMessagingOutboundStatus(
 }
 
 /** The artifact a reply's file row sends, from its `msg:<message>:file:<artifact>` key. */
+/** The key the part after this one of a team-chat reply has; null for any other message. */
+function nextTeamReplyPart(idempotencyKey: string): string | null {
+  const [, base, part] =
+    /^((?:external-message|team-chat-run):[^:]+)(?::(\d+))?$/.exec(idempotencyKey) ?? [];
+  return base ? `${base}:${Number(part ?? 1) + 1}` : null;
+}
+
 function fileArtifactId(idempotencyKey: string): string | null {
   return /^msg:[^:]+:file:([^:]+)$/.exec(idempotencyKey)?.[1] ?? null;
 }

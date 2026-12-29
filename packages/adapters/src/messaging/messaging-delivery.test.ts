@@ -271,7 +271,10 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
     const replyTo = world.messages.find((candidate) => candidate.id === message.replyToMessageId);
     return {
       ...message,
-      thread: { userId: world.threads.find((thread) => thread.id === message.threadId)!.userId },
+      thread: {
+        spaceId: "ws-1",
+        userId: world.threads.find((thread) => thread.id === message.threadId)!.userId,
+      },
       replyTo: replyTo ? { id: replyTo.id, runId: replyTo.runId, blocks: replyTo.blocks } : null,
     };
   };
@@ -550,7 +553,7 @@ const PLATFORMS: MessagingPlatformDescriptor[] = [
   {
     provider: "slack",
     outbound: slackOutbound,
-    capabilities: { direct: true, groups: true, receipt: "reaction" },
+    capabilities: { direct: true, groups: true, receipt: "reaction", files: true },
   },
 ];
 
@@ -2175,6 +2178,83 @@ describe("deliverRun for team chat", () => {
       ]);
     },
   );
+
+  describe("files a run showed", () => {
+    const image = { kind: "image", artifactId: "art-1", mimeType: "image/png", name: "visual.png" };
+    const reply = [{ id: "m-1", blocks: [image] }, text("m-2", "Done.")];
+    function withImage(spaceId = "ws-1") {
+      const t = setup();
+      t.world.artifacts.push({
+        id: "art-1",
+        spaceId,
+        userId: "user-1",
+        name: "visual.png",
+        mimeType: "image/png",
+        storageKey: "key-1",
+      });
+      return t;
+    }
+
+    it("go in one message with the last part of its reply", async () => {
+      const t = withImage();
+      const paragraphs = ["a".repeat(8_000), "b".repeat(8_000)];
+      teamChatRun(t.world, {
+        replies: [{ id: "m-1", blocks: [image] }, text("m-2", paragraphs.join("\n\n"))],
+      });
+      await t.delivery.deliverRun("run-1");
+      expect(requests(t)).toEqual([
+        { threadId: teamThread, idempotencyKey: "external-message:em-1", body: paragraphs[0] },
+        {
+          threadId: teamThread,
+          idempotencyKey: "external-message:em-1:2",
+          body: paragraphs[1],
+          files: [{ name: "visual.png", mimeType: "image/png", data: bytes("key-1") }],
+        },
+      ]);
+    });
+
+    it("go without text when the run wrote none", async () => {
+      const t = withImage();
+      teamChatRun(t.world, { replies: [{ id: "m-1", blocks: [image] }] });
+      await t.delivery.deliverRun("run-1");
+      expect(requests(t)).toMatchObject([{ body: "", files: [{ name: "visual.png" }] }]);
+    });
+
+    it("are named in the reply when they cannot be read", async () => {
+      const t = withImage();
+      t.artifacts.get.mockRejectedValueOnce(new Error("storage is down"));
+      teamChatRun(t.world, { replies: reply });
+      await t.delivery.deliverRun("run-1");
+      expect(requests(t)).toEqual([
+        {
+          threadId: teamThread,
+          idempotencyKey: "external-message:em-1",
+          body: 'Done.\n\nCould not send "visual.png".',
+        },
+      ]);
+    });
+
+    it("stay out when they belong to another Space", async () => {
+      const t = withImage("ws-other");
+      teamChatRun(t.world, { replies: reply });
+      await t.delivery.deliverRun("run-1");
+      expect(requests(t)).toEqual([
+        { threadId: teamThread, idempotencyKey: "external-message:em-1", body: "Done." },
+      ]);
+    });
+
+    it("stay out on a chat app that takes none", async () => {
+      const t = withImage();
+      teamChatRun(t.world, { replies: reply });
+      t.world.externalMessages[0]!.externalConversation = {
+        provider: "sendblue",
+        conversationId: "sendblue:C1",
+      };
+      await t.delivery.deliverRun("run-1");
+      expect(requests(t)).toMatchObject([{ body: "Done." }]);
+      expect(requests(t)[0]).not.toHaveProperty("files");
+    });
+  });
 
   it("splits a long reply into platform-sized parts, sent once in order", async () => {
     const t = setup();

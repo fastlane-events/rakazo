@@ -10,6 +10,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { deadlineSignal, readBoundedJsonResponse, readResponseWithin } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { onSlack, postSlackFiles, slackFileMessageId } from "./slack-file-post.js";
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 /** 1000 channels a page; a workspace with more than 10,000 is searched no further. */
@@ -22,7 +23,10 @@ type SlackPerson = {
   name?: unknown;
   deleted?: unknown;
   is_bot?: unknown;
-  profile?: { real_name?: unknown; display_name?: unknown };
+  /** Set for someone from another workspace, met in a shared channel. */
+  is_stranger?: unknown;
+  team_id?: unknown;
+  profile?: { real_name?: unknown; display_name?: unknown; email?: unknown };
 };
 type SlackMessage = {
   ts?: unknown;
@@ -58,6 +62,8 @@ type SlackResult = {
   channels?: SlackChannel[];
   members?: SlackPerson[];
   channel?: { id?: unknown };
+  user?: SlackPerson;
+  team_id?: unknown;
   response_metadata?: { next_cursor?: string };
 };
 
@@ -193,46 +199,41 @@ export class SlackChannelDirectory implements ChatChannelDirectory {
   }
 
   async post(channelId: string, { text, thread, files }: ChatPost): Promise<ChatPosted> {
-    const { ts } = await this.call("chat.postMessage", {
-      channel: channelId,
-      markdown_text: text,
-      ...(thread ? { thread_ts: thread } : {}),
-    });
-    if (typeof ts !== "string") throw new Error("Slack posted a message without an id");
-    if (!files?.length) return { messageId: ts };
+    if (!files?.length) return { messageId: await this.postText(channelId, text, thread) };
+    const call = (method: string, args: Record<string, string>) => this.call(method, args);
+    let shared: Awaited<ReturnType<typeof postSlackFiles>>;
     try {
-      await this.addFiles(channelId, thread ?? ts, files);
-      return { messageId: ts };
+      shared = await postSlackFiles(
+        {
+          call,
+          fetcher: this.fetcher,
+          isRefusal: (error) =>
+            error instanceof SlackRefusedError || error instanceof SlackScopeError,
+        },
+        { channel: channelId, thread, markdown: text, files },
+      );
     } catch (error) {
       getLogger().warn("slack files were not added to a post", {
         reason: error instanceof Error ? error.message : String(error),
       });
-      return { messageId: ts, filesFailed: true };
+      return { messageId: await this.postText(channelId, text, thread), filesFailed: true };
     }
+    if (!shared.withText) return { messageId: await this.postText(channelId, text, thread) };
+    // The post is out: a failed lookup must not make the bot post it again.
+    const messageId = await slackFileMessageId(call, channelId, shared.fileIds[0]!).catch(
+      () => undefined,
+    );
+    return { messageId: messageId ?? shared.fileIds[0]! };
   }
 
-  private async addFiles(channelId: string, thread: string, files: NonNullable<ChatPost["files"]>) {
-    const uploaded = [];
-    for (const { name, content } of files) {
-      const { upload_url, file_id } = await this.call("files.getUploadURLExternal", {
-        filename: name,
-        length: String(content.byteLength),
-      });
-      if (typeof upload_url !== "string" || typeof file_id !== "string")
-        throw new Error("Slack gave no place to upload to");
-      const response = await this.fetcher(onSlack(upload_url), {
-        method: "POST",
-        body: Uint8Array.from(content),
-        signal: AbortSignal.timeout(60_000),
-      });
-      if (!response.ok) throw new Error(`Slack file upload failed: ${response.status}`);
-      uploaded.push({ id: file_id, title: name });
-    }
-    await this.call("files.completeUploadExternal", {
-      files: JSON.stringify(uploaded),
-      channel_id: channelId,
-      thread_ts: thread,
+  private async postText(channel: string, text: string, thread?: string): Promise<string> {
+    const { ts } = await this.call("chat.postMessage", {
+      channel,
+      markdown_text: text,
+      ...(thread ? { thread_ts: thread } : {}),
     });
+    if (typeof ts !== "string") throw new Error("Slack posted a message without an id");
+    return ts;
   }
 
   private async members(): Promise<Array<SlackPerson & { id: string }>> {
@@ -257,6 +258,23 @@ export class SlackChannelDirectory implements ChatChannelDirectory {
     return channel.id;
   }
 
+  async emailOf(personId: string) {
+    let user: SlackPerson | undefined;
+    try {
+      user = (await this.call("users.info", { user: personId })).user;
+    } catch (error) {
+      if (error instanceof SlackScopeError) return null;
+      throw error;
+    }
+    if (!user || user.deleted || user.is_bot || user.is_stranger) return null;
+    const email = user.profile?.email;
+    // Without `users:read.email` Slack leaves the address out.
+    if (typeof email !== "string" || !email) return null;
+    // Another workspace's admins choose their own people's addresses.
+    const workspace = (await this.call("auth.test", {})).team_id;
+    return typeof workspace === "string" && user.team_id === workspace ? email : null;
+  }
+
   private async call(method: string, args: Record<string, string>): Promise<SlackResult> {
     const response = await this.fetcher(`https://slack.com/api/${method}`, {
       method: "POST",
@@ -270,18 +288,11 @@ export class SlackChannelDirectory implements ChatChannelDirectory {
       },
     );
     if (result?.error === "missing_scope") throw new SlackScopeError(method);
+    if (response.ok && result?.error) throw new SlackRefusedError(method, result.error);
     if (!response.ok || !result?.ok)
       throw new Error(`Slack ${method} failed: ${result?.error ?? response.status}`);
     return result;
   }
-}
-
-/** The address, only when it is Slack's own: the bot's token or files go nowhere else. */
-function onSlack(address: string): string {
-  const { protocol, hostname } = new URL(address);
-  if (protocol !== "https:" || !/(^|\.)slack\.com$/.test(hostname))
-    throw new Error("Slack gave an unexpected file address");
-  return address;
 }
 
 function fileName({ name, title }: SlackFile): string {
@@ -324,6 +335,13 @@ function asMessage(
       : {}),
     ...(typeof reply_count === "number" && reply_count > 0 ? { replies: reply_count } : {}),
   };
+}
+
+/** Slack read the request and refused it. */
+class SlackRefusedError extends Error {
+  constructor(method: string, code: string) {
+    super(`Slack ${method} failed: ${code}`);
+  }
 }
 
 class SlackScopeError extends Error {

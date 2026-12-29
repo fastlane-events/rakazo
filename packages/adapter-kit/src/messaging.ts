@@ -40,6 +40,8 @@ export interface MessagingSendRequest {
   idempotencyKey?: string;
   /** A file to post as this message; only sent to platforms with the `files` capability. */
   attachment?: MessagingOutboundAttachment;
+  /** Files to post in one message with `body`; only sent to platforms with the `files` capability. */
+  files?: MessagingOutboundAttachment[];
 }
 
 /** An outbound file, already read from the artifact store. */

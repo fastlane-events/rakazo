@@ -537,20 +537,20 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
+    const files = this.showsFiles(reply, message.externalConversation.provider);
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       const claimed = await tx.externalMessage.updateMany({
         where: { id: message.id, status: "running" },
         data: { status: "delivered" },
       });
-      if (claimed.count !== 1 || !body) return false;
+      if (claimed.count !== 1 || (!body && !files)) return false;
       const baseKey =
         run.status === "completed"
           ? `external-message:${message.id}`
           : `external-message:${message.id}:failure`;
-      const parts = splitOutboundBody(
-        this.platformFor(message.externalConversation.provider)?.outbound,
-        body,
-      );
+      const parts = body
+        ? splitOutboundBody(this.platformFor(message.externalConversation.provider)?.outbound, body)
+        : [""];
       await this.recordIn(
         tx,
         lane,
@@ -655,7 +655,8 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       run.status === "failed"
         ? `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
         : this.teamChatReplyText(reply, run, origin.externalConversation.provider, true);
-    if (!body) return undefined;
+    const files = this.showsFiles(reply, origin.externalConversation.provider);
+    if (!body && !files) return undefined;
     const lane = {
       identityId: null,
       threadId: resolveMessagingThreadId(
@@ -666,10 +667,9 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       if (!(await claimPreviousReleaseRelay(tx, run.id))) return false;
       const baseKey = `team-chat-run:${run.id}`;
-      const parts = splitOutboundBody(
-        this.platformFor(origin.externalConversation.provider)?.outbound,
-        body,
-      );
+      const parts = body
+        ? splitOutboundBody(this.platformFor(origin.externalConversation.provider)?.outbound, body)
+        : [""];
       await this.recordIn(
         tx,
         lane,
@@ -702,6 +702,11 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     };
   }
 
+  /** Whether the reply has files its chat app gets with it. */
+  private showsFiles(reply: TeamChatReply | undefined, provider: string): boolean {
+    return Boolean(reply?.hasFiles && this.platformFor(provider)?.capabilities.files);
+  }
+
   /** A team-chat reply's text with its pages linked where they open, then the cards it does not link. */
   private teamChatReplyText(
     reply: TeamChatReply | undefined,
@@ -712,8 +717,13 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const blocks = reply?.blocks ?? [];
     const link = this.pageLink(run.spaceId, this.platformFor(provider));
     const cards = extractText(reply?.pages ?? [], linkedPageIds([{ blocks }]), { pageLink: link });
-    // A reply that only shows a page still sends it.
-    const text = teamChatResponseText(blocks, run.bot.name, allowSilence || Boolean(cards));
+    // A reply that only shows a page or a file still sends it.
+    const files = this.showsFiles(reply, provider);
+    const text = teamChatResponseText(
+      blocks,
+      run.bot.name,
+      allowSilence || Boolean(cards) || files,
+    );
     return [pageLinksAsTitles(text, link), cards].filter(Boolean).join("\n");
   }
 

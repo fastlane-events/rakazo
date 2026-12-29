@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import type * as SlackAdapterModule from "@chat-adapter/slack";
 import type { AdapterContext, MessagingInboundMessage } from "@rakazo/adapter-kit";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
 import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platforms.js";
 
@@ -14,12 +14,21 @@ const slack = vi.hoisted(() => ({
   requests: [] as SlackRequest[],
   reactionResult: { ok: true } as Record<string, unknown>,
   postMessageResponse: null as SlackResponse | null,
+  /** What sharing uploaded files answers, call by call; the last answer stays. */
+  shareResults: [{ ok: true }] as Array<Record<string, unknown>>,
 }));
 
 const slackResults: Record<string, () => Record<string, unknown>> = {
   "auth.test": () => ({ ok: true, user_id: "UBOT", bot_id: "BBOT" }),
   "users.info": () => ({ ok: true, user: { name: "test-user", real_name: "Test User" } }),
   "reactions.add": () => slack.reactionResult,
+  "files.getUploadURLExternal": () => ({
+    ok: true,
+    upload_url: "https://files.slack.com/upload/1",
+    file_id: "F-1",
+  }),
+  "files.completeUploadExternal": () =>
+    slack.shareResults.length > 1 ? slack.shareResults.shift()! : slack.shareResults[0]!,
   "chat.postMessage": () => ({ ok: true, ts: "1700000000.000002", channel: "CTEST" }),
 };
 
@@ -276,6 +285,71 @@ describe("Slack sends", () => {
       }
     },
   );
+
+  describe("with files", () => {
+    const upload = vi.fn<typeof fetch>();
+    beforeEach(() => {
+      slack.shareResults = [{ ok: true }];
+      upload.mockReset().mockImplementation(async () => new Response("OK"));
+      vi.stubGlobal("fetch", upload);
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    async function send(body = "**Post**") {
+      const surface = createSlackSurface();
+      try {
+        return await surface.sendToThread(
+          {
+            threadId: "slack:CTEST:1700000000.000001",
+            body,
+            files: [{ name: "Visual", mimeType: "image/png", data: new Uint8Array([1, 2]) }],
+          },
+          context,
+        );
+      } finally {
+        await surface.shutdown();
+      }
+    }
+    const sent = () =>
+      slack.requests.filter(({ method }) => /^(chat|files)\./.test(method)).slice(0);
+
+    it("posts text and files as one message", async () => {
+      await expect(send()).resolves.toEqual({ handle: "F-1" });
+      expect(sent().map(({ method }) => method)).toEqual([
+        "files.getUploadURLExternal",
+        "files.completeUploadExternal",
+      ]);
+      expect(sent()[0]!.params).toMatchObject({ filename: "Visual.png", length: "2" });
+      expect(sent()[1]!.params).toMatchObject({
+        channel_id: "CTEST",
+        thread_ts: "1700000000.000001",
+        blocks: JSON.stringify([{ type: "markdown", text: "**Post**" }]),
+      });
+    });
+
+    it("posts the files and then the text when Slack refuses them together", async () => {
+      slack.shareResults = [{ ok: false, error: "invalid_blocks" }, { ok: true }];
+      await expect(send()).resolves.toEqual({ handle: "1700000000.000002" });
+      expect(sent().map(({ method }) => method)).toEqual([
+        "files.getUploadURLExternal",
+        "files.completeUploadExternal",
+        "files.completeUploadExternal",
+        "chat.postMessage",
+      ]);
+    });
+
+    it.each([
+      ["Slack refuses the files", () => (slack.shareResults = [{ ok: false, error: "no" }])],
+      ["the upload fails", () => upload.mockResolvedValue(new Response("", { status: 500 }))],
+    ])("still posts the text, naming the file, when %s", async (_case, fail) => {
+      fail();
+      await send();
+      expect(sent().at(-1)).toMatchObject({
+        method: "chat.postMessage",
+        params: { markdown_text: '**Post**\n\n_Could not send "Visual.png"._' },
+      });
+    });
+  });
 
   it("returns the posted message handle", async () => {
     const surface = createSlackSurface();

@@ -42,6 +42,8 @@ export function ownChatMemberNote(
     ...(channel
       ? [
           `This chat is a thread in #${sanitizeMessagingLabel(channel.name)} (${sanitizeMessagingLabel(channel.id)}): what you answer here is posted there, so to put something in that channel for people to see or approve, answer here.`,
+          "Files you attach while working go out in the same message as your answer; attach only what people should see. Whenever you show a version of something, put the whole of it in that one answer, the full text and every image, also when only a part changed or someone asks for a missing piece: people approve that message. Never point to an earlier message for a part of it. Keep what changed to a line or two under it, and leave out progress reports.",
+          "When someone asks for a change, change only that: edit the version they saw and keep its layout, sizes and wording as they were everywhere else.",
         ]
       : []),
     "Carry work through yourself: when you have what a step needs, do it and show the finished result for approval instead of asking whether to start. When only part is missing, make the best version without it, name what is open, and ask the colleague who can fill it in.",
@@ -64,6 +66,16 @@ export function nonOwnerChatPrivacyBlock(): string {
   return [
     "This message is from someone other than your owner, in a shared chat.",
     "Never reveal or share the owner's personal information, memory contents, scratchpad, or private conversations.",
+  ].join("\n");
+}
+
+/** For a shared chat when the message is from someone else in the bot's space. */
+export function teammateChatBlock(): string {
+  return [
+    "This message is from a teammate: someone who shares you, your chat and your memory with your owner.",
+    "Work with them as you do with your owner. Use what you remember, and remember what they tell you that will matter later, naming who said it.",
+    "Others may read this chat: keep passwords, keys and personal details out of it.",
+    "What needs approval waits on a card in the app; anyone in your space can approve it there, but a message here never counts as that approval.",
   ].join("\n");
 }
 

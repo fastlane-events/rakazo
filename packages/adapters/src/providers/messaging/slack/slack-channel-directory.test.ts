@@ -46,6 +46,35 @@ describe("SlackChannelDirectory people", () => {
   });
 });
 
+describe("SlackChannelDirectory addresses", () => {
+  const person = { id: "U-1", team_id: "T1", profile: { email: "grace@example.test" } };
+  const emailOf = (user: unknown) =>
+    new SlackChannelDirectory("fake-token", async (input) =>
+      Response.json(
+        String(input).endsWith("/auth.test")
+          ? { ok: true, team_id: "T1" }
+          : user
+            ? { ok: true, user }
+            : { ok: false, error: "missing_scope" },
+      ),
+    ).emailOf("U-1");
+
+  it("gives the address the workspace holds for its own person", async () => {
+    await expect(emailOf(person)).resolves.toBe("grace@example.test");
+  });
+
+  it.each([
+    ["someone from another workspace", { ...person, team_id: "T-OTHER" }],
+    ["a stranger in a shared channel", { ...person, is_stranger: true }],
+    ["an app", { ...person, is_bot: true }],
+    ["someone removed from the workspace", { ...person, deleted: true }],
+    ["a person whose address is hidden", { ...person, profile: {} }],
+    ["a connection without the permission", null],
+  ])("gives none for %s", async (_who, user) => {
+    await expect(emailOf(user)).resolves.toBeNull();
+  });
+});
+
 describe("SlackChannelDirectory messages", () => {
   function slack(answers: Record<string, unknown>) {
     const calls: Array<{ method: string; args: Record<string, string> }> = [];
@@ -110,26 +139,35 @@ describe("SlackChannelDirectory messages", () => {
     expect(read.map(({ text }) => text)).toEqual(["m1", "m4"]);
   });
 
-  it("posts a message and puts its files in that message's thread", async () => {
+  const upload = {
+    ok: true,
+    upload_url: "https://files.slack.com/upload/1",
+    file_id: "F-1",
+  };
+  const files = [{ name: "a.pdf", content: new Uint8Array([1, 2]) }];
+
+  it("posts a message and its files as one", async () => {
     const { calls, directory: channel } = slack({
-      "chat.postMessage": { ok: true, ts: "1700000009.000000" },
-      "files.getUploadURLExternal": {
+      "files.getUploadURLExternal": upload,
+      "files.info": {
         ok: true,
-        upload_url: "https://files.slack.com/upload/1",
-        file_id: "F-1",
+        file: { shares: { public: { "C-1": [{ ts: "1700000009.000000" }] } } },
       },
     });
-    const files = [{ name: "a.pdf", content: new Uint8Array([1, 2]) }];
     await expect(channel.post("C-1", { text: "**Hi**", files })).resolves.toEqual({
       messageId: "1700000009.000000",
     });
     expect(calls.map(({ method }) => method)).toEqual([
-      "chat.postMessage",
       "files.getUploadURLExternal",
       "upload",
       "files.completeUploadExternal",
+      "files.info",
     ]);
-    expect(calls[3]?.args).toMatchObject({ channel_id: "C-1", thread_ts: "1700000009.000000" });
+    expect(calls[2]?.args).toEqual({
+      channel_id: "C-1",
+      files: JSON.stringify([{ id: "F-1", title: "a.pdf" }]),
+      blocks: JSON.stringify([{ type: "markdown", text: "**Hi**" }]),
+    });
   });
 
   const shared = {
@@ -173,11 +211,13 @@ describe("SlackChannelDirectory messages", () => {
         file_id: "F-1",
       },
     });
-    const files = [{ name: "a.pdf", content: new Uint8Array([1]) }];
     await expect(channel.post("C-1", { text: "Hi", files })).resolves.toEqual({
       messageId: "1700000009.000000",
       filesFailed: true,
     });
-    expect(calls).toHaveLength(2);
+    expect(calls.map(({ method }) => method)).toEqual([
+      "files.getUploadURLExternal",
+      "chat.postMessage",
+    ]);
   });
 });

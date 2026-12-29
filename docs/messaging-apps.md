@@ -60,9 +60,14 @@ Choose **Connect** next to Slack and pick the bot that answers in your Slack wor
 another bot. To have one channel answered by a different bot, open that channel's **Settings** and
 pick its **Bot**. **Change bot** moves only the channels answering as the workspace's current bot.
 
-The bot uses its memory and notes only for your own messages: the Slack account that connected the
-workspace or linked its DMs. It answers anyone else in the workspace, including guests and other
-apps, the way it answers a group chat.
+The bot uses its memory and notes for your own messages: the Slack account that connected the
+workspace or linked its DMs. A bot that is in Slack as its own agent works the same way for everyone
+else in its [space](./spaces.md#share-a-space). It recognises them when their Slack email address is
+the one on their Rakazo account. Their message then runs as theirs, as it does in the app: on their
+own model, connected accounts and approval rules, with the bot's shared memory. When they have no
+model connected, or one answer covers several people, it runs on your account instead: the bot
+still uses and saves its memory, but not your connected accounts. It answers anyone else in the
+workspace, including guests and other apps, the way it answers a group chat, without its memory.
 
 When your server operator has set it up, a bot can join Slack **as its own agent**, with its own
 name and picture. Ask it in chat, for example "create yourself in Slack and join #design": it shows
@@ -96,12 +101,13 @@ weeks, such as the photo itself, comes back there too. Your own request sends at
 When someone else's message leads to it, you approve the exact text on a card first.
 
 Once a bot is in Slack itself it is a member of its own. It reads channels and threads, sees who
-reacted, opens files shared there, and posts messages and files under its own name, in its scheduled work too. It no longer
+reacted, opens files shared there, and posts messages and files under its own name, in its scheduled work too.
+Files it attaches go in the same message as its answer, so one reaction covers both. It no longer
 gets anyone's personal Slack connection, even when one is connected: it can't write as you.
 
-The member who connected the channel changes these at once, as in Settings. When anyone else asks,
-for example someone else in Slack, the bot shows a card that only that member can approve.
-The channel's bot and its automated-sender rules are still set in its **Settings**.
+Anyone in the bot's space changes these at once, as in Settings. When someone outside the space asks,
+the bot shows a card that anyone in the space can approve. The channel's bot, which the member who
+connected the channel picks, and its automated-sender rules are still set in its **Settings**.
 
 A [routine](./routines.md) can also start from a **Slack message**.
 

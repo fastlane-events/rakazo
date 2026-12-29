@@ -1,4 +1,5 @@
 import { replaceBareMentions } from "@chat-adapter/shared";
+import type { SlackAdapter } from "@chat-adapter/slack";
 import type { MessagingInboundMessage, MessagingOutbound } from "@rakazo/adapter-kit";
 import type { Adapter } from "chat";
 import { convertEmojiPlaceholders } from "chat";
@@ -11,6 +12,7 @@ import {
   MESSAGING_SEND_TIMEOUT_MS,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";
+import { postSlackFiles, SlackFilesNotPostedError } from "./slack-file-post.js";
 
 export const slackMessaging = defineMessagingPlatform({
   env: {
@@ -42,12 +44,13 @@ export const slackMessaging = defineMessagingPlatform({
             if (slackPlatformError(error) !== "already_reacted") throw error;
           }),
       } satisfies Pick<Adapter, "addReaction">);
+      postFilesWithText(slack);
       return slack;
     });
     return {
       provider: "slack",
       outbound: slackOutbound,
-      capabilities: { direct: true, groups: true, receipt: "reaction" },
+      capabilities: { direct: true, groups: true, receipt: "reaction", files: true },
       adapter,
       enrichTeamRoom: enrichSlackTeamRoom,
       sentAsPerson: (raw) => slackSentAsPerson(adapter, raw),
@@ -57,6 +60,53 @@ export const slackMessaging = defineMessagingPlatform({
     };
   },
 });
+
+/**
+ * The adapter posts files as a message of their own, before the text. One message carries both
+ * instead, so people see and answer the whole thing.
+ */
+function postFilesWithText(slack: SlackAdapter): void {
+  const post = slack.postMessage.bind(slack);
+  // The adapter's own mention lookup, which it keeps to itself.
+  const { resolveOutgoingMentions } = slack as unknown as {
+    resolveOutgoingMentions(this: SlackAdapter, text: string, threadId: string): Promise<string>;
+  };
+  slack.postMessage = async (threadId, message) => {
+    if (typeof message !== "object" || !("markdown" in message) || !message.files?.length)
+      return post(threadId, message);
+    const { markdown, files } = message;
+    const { channel, threadTs } = slack.decodeThreadId(threadId);
+    let withText: boolean;
+    let fileIds: string[];
+    try {
+      const text = await resolveOutgoingMentions.call(slack, markdown, threadId);
+      ({ withText, fileIds } = await postSlackFiles(
+        {
+          call: async (method, args) => ({ ...(await slack.webClient.apiCall(method, args)) }),
+          fetcher: fetch,
+          isRefusal: (error) => slackPlatformError(error) !== undefined,
+        },
+        {
+          channel,
+          ...(threadTs ? { thread: threadTs } : {}),
+          markdown: convertEmojiPlaceholders(text, "slack"),
+          files: files.map(({ filename, data }) => ({
+            name: filename,
+            content: data as Uint8Array,
+          })),
+        },
+      ));
+    } catch (error) {
+      if (!(error instanceof SlackFilesNotPostedError)) throw error;
+      // Told to wait, or nothing else to post: the whole message is tried again later.
+      if (!markdown.trim() || asRecord(error.cause)?.retryAfter !== undefined) throw error.cause;
+      const names = files.map(({ filename }) => `"${filename}"`).join(", ");
+      return post(threadId, { markdown: `${markdown}\n\n_Could not send ${names}._` });
+    }
+    if (!withText && markdown.trim()) return post(threadId, { markdown });
+    return { id: fileIds[0]!, threadId, raw: { uploadedFileIds: fileIds } };
+  };
+}
 
 /** Slack's `markdown_text` holds at most 12,000 characters; `text` would allow more but shows Markdown as typed. */
 export const SLACK_MARKDOWN_LIMIT = 12_000;
